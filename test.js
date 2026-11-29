@@ -170,7 +170,7 @@ section('Skills management');
 })();
 (function () {
   var sd = RPG.seed(RPG.newState('SD'));
-  ['Read 20 pages', 'Workout / walk 30 min', 'Reach out to a friend', 'Review spending 10 min'].forEach(function (t) {
+  ['Read 20 pages', 'Workout', 'Reach out to a friend', 'Review spending 10 min'].forEach(function (t) {
     ok(sd.habits.some(function (h) { return h.title === t; }), 'starter board shows a use case: ' + t);
   });
   var social = sd.skills[3].id, money = sd.skills[4].id;
@@ -1149,8 +1149,8 @@ ok(d1.length === 3, 'one spoken sentence splits into three tasks at "and" / ", t
 ok(d1[0].title === 'Call the bank' && d1[0].kind === 'side' && d1[0].diff === 'easy' && areaName(d1[0].skillId) === 'Money', 'filler ("I need to") is stripped, an errand is an Easy side quest, "bank" lands in Money');
 ok(d1[1].title === 'Email my landlord' && d1[1].kind === 'side' && d1[1].skillId === null, 'no matching life area leaves the area empty rather than guessing');
 ok(d1[2].title === 'Finish the marketing essay' && d1[2].kind === 'main' && d1[2].due === '2026-09-25' && areaName(d1[2].skillId) === 'Study', 'a big noun with a campaign verb becomes a main quest, with its date and area');
-ok(d1[2].steps.length === 5 && d1[2].steps[0].diff === 'easy' && d1[2].steps[4].due === '2026-09-25' && d1[2].steps[0].due === '2026-09-19', 'an essay gets five dated steps: the first is easy and due tomorrow, the last lands on the deadline');
-ok(d1[2].note === 'Planned backward from the date', 'the card says why the dates are what they are');
+ok(d1[2].steps.length === 5 && d1[2].steps[0].diff === 'easy' && d1[2].steps.every(function (st) { return st.due === null; }), 'an essay suggests five steps, the first one easy, none of them dated');
+ok(d1[2].note === '' && d1[2].due === '2026-09-25', 'only the main quest keeps a date, the one the user typed');
 
 var d2 = pd('- Gym 3x a week\n- read 20 pages every day\n* stop doomscrolling\n10. stretch every weekday');
 ok(d2.length === 4, 'a pasted list splits on line breaks and drops the bullets and numbers');
@@ -1161,7 +1161,7 @@ ok(d2[3].title === 'Stretch' && d2[3].kind === 'daily' && d2[3].days.join() === 
 
 var d3 = pd('Buy milk. Pay rent tomorrow. Learn Spanish');
 ok(d3.length === 3 && d3[1].title === 'Pay rent' && d3[1].due === '2026-09-19', 'sentences split on full stops and keep their own dates');
-ok(d3[2].kind === 'main' && d3[2].steps.length === 1 && /5 minutes/.test(d3[2].steps[0].title) && d3[2].note === 'Starts with a 5-minute step', 'a main quest with no template still starts with a five-minute kickoff step');
+ok(d3[2].kind === 'main' && d3[2].steps.length === 1 && /5 minutes/.test(d3[2].steps[0].title) && d3[2].steps[0].due === null, 'a main quest with no template still suggests a five-minute kickoff step, undated');
 
 ok(pd('Buy bread and butter').length === 1, '"and" without a task verb after it does not split ("bread and butter")');
 var d4 = pd('Read chapters 3, 4 and 5');
@@ -1173,7 +1173,7 @@ ok(pd(many.join('\n')).length === 20, 'a dump is capped at 20 items');
 
 var d5 = pd('prepare for the corporate finance exam in 10 days');
 ok(d5[0].kind === 'main' && d5[0].due === '2026-09-28' && d5[0].steps.length === 7, 'an exam gets the seven-step revision plan');
-ok(d5[0].steps[6].due === '2026-09-27' && d5[0].steps[0].due === '2026-09-19', 'the exam plan ends the evening before the exam and starts tomorrow');
+ok(d5[0].steps.every(function (st) { return st.due === null; }) && d5[0].due === '2026-09-28', 'the exam keeps its date; its suggested steps carry none');
 var d6 = pd('Run 30 min. Quick call with Marc. Deep work 2 hours. Study 4h');
 ok(d6[0].diff === 'normal' && d6[1].diff === 'easy' && d6[2].diff === 'hard' && d6[3].diff === 'epic', 'a stated duration or the word "quick" sets the difficulty');
 ok(pd('finish report by friday epic')[0].diff === 'epic', 'a difficulty the user says out loud always wins');
@@ -1184,7 +1184,7 @@ ok(forced.kind === 'main' && forced.steps.length === 1 && forced.target === null
 ok(RPG.captureItem('stop doomscrolling', GM_NOW, gmSkills, 'side').title === 'Stop doomscrolling', 'forcing a monster back to a side quest puts the "Stop" back');
 ok(RPG.captureItem('.', GM_NOW, gmSkills) === null && RPG.captureItem('', GM_NOW, gmSkills) === null, 'text with nothing in it gives no item');
 var redue = RPG.captureDue(RPG.captureItem('finish the marketing essay', GM_NOW, gmSkills), '2026-09-23', GM_NOW);
-ok(redue.due === '2026-09-23' && redue.steps[4].due === '2026-09-23' && redue.steps[0].due === '2026-09-19', 'changing the date of a main quest re-plans its steps toward the new date');
+ok(redue.due === '2026-09-23' && redue.steps.length === 5 && redue.steps.every(function (st) { return st.due === null; }), 'changing the date of a main quest moves only the main quest; the steps stay undated');
 ok(RPG.captureDue(redue, 'not a date', GM_NOW).due === null && redue.steps[0].due === null, 'clearing the date clears the step dates');
 
 section('addCaptured: the cards become real entries');
@@ -1211,9 +1211,27 @@ ok(RPG.PACKS.length >= 6 && RPG.PACKS.every(function (p) {
 }), 'every pack builds at least one valid item with no input at all');
 var exam = RPG.buildPack('exam', { name: 'Corporate Finance', date: '2026-10-02' }, GM_NOW, gmSkills);
 ok(exam[0].kind === 'main' && exam[0].title === 'Pass the Corporate Finance exam' && exam[0].due === '2026-10-02' && exam[0].steps.length === 7, 'the exam pack names the main quest after the subject');
-ok(exam[0].steps[6].due === '2026-10-01' && exam[0].steps[0].due <= '2026-09-21', 'and plans backward: last step the evening before, first step within days');
-ok(exam[1].kind === 'habit' && exam[1].target === 5 && /Corporate Finance/.test(exam[1].title), 'plus a revision habit, five times a week');
-ok(RPG.buildPack('exam', { date: '2020-01-01' }, GM_NOW, gmSkills)[0].due === '2026-10-02', 'a date in the past is ignored and the pack falls back to two weeks out');
+ok(exam[0].steps.every(function (st) { return st.due === null; }), 'and suggests its seven steps without dates');
+ok(exam.length === 1 && !exam.some(function (it) { return /\d+\s*min/i.test(it.title) || it.steps && it.steps.some(function (st) { return /\d+\s*min/i.test(st.title); }); }), 'no revision habit and no set study length: people log their own focus time');
+var balSkills = RPG.migrate(RPG.newState('B', '🧙')).skills;   // Mind, Body, Work, Social, Money
+var balName = function (id) { var k = balSkills.find(function (x) { return x.id === id; }); return k ? k.name : null; };
+ok(balName(RPG.buildPack('exam', { name: 'Finance' }, GM_NOW, balSkills)[0].skillId) === 'Work', 'the exam plan sits under Work, not Mind');
+ok(areaName(exam[0].skillId) === 'Study', 'a hero with a Study area (no Work) gets Study instead');
+ok(balName(RPG.parseDump('revise for the midterm', GM_NOW, balSkills)[0].skillId) === 'Work' && balName(RPG.parseDump('read 20 pages', GM_NOW, balSkills)[0].skillId) === 'Mind', 'typed exam work goes to Work too; reading stays in Mind');
+var fit = RPG.buildPack('fit', {}, GM_NOW, balSkills);
+ok(fit.filter(function (it) { return it.kind === 'habit'; }).map(function (it) { return it.title; }).join('|') === 'Workout' && !fit.some(function (it) { return /stretch|walk/i.test(it.title); }), 'Get in shape has one Workout habit: no stretch, no walk');
+ok(RPG.buildPack('exam', { date: '2020-01-01' }, GM_NOW, gmSkills)[0].due === null && RPG.buildPack('exam', {}, GM_NOW, gmSkills)[0].due === null, 'a past date is ignored, and with no date the pack invents none');
+ok(['internship', 'essay'].every(function (id) { return RPG.buildPack(id, {}, GM_NOW, gmSkills)[0].due === null; }), 'the internship and essay packs invent no deadline either');
+// dates the app put on suggested steps before they became undated: counted, then cleared
+var cl = RPG.newState('Cleaner', '🧙');
+var clGoal = A.addGoal(cl, { title: 'Pass the exam' });
+A.addQuest(cl, { title: 'List every topic on the exam', diff: 'easy', due: '2026-09-20', main: clGoal.id });
+A.addQuest(cl, { title: 'Sit one timed past paper', diff: 'hard', due: '2026-09-25', main: clGoal.id });
+A.addQuest(cl, { title: 'My own step', diff: 'normal', due: '2026-09-22', main: clGoal.id });
+A.addQuest(cl, { title: 'List every topic on the exam', diff: 'easy', due: '2026-09-21' });   // not a step of a main quest
+ok(A.suggestedStepDates(cl) === 2, 'only dated, unfinished steps with a title the app suggests are counted');
+ok(A.clearSuggestedStepDates(cl) === 2 && A.suggestedStepDates(cl) === 0, 'clearing removes exactly those dates');
+ok(cl.quests.filter(function (q) { return q.main === clGoal.id; }).length === 3 && cl.quests.some(function (q) { return q.title === 'My own step' && q.due === '2026-09-22'; }) && cl.quests.some(function (q) { return !q.main && q.due === '2026-09-21'; }), 'the steps stay, and dates the user set are untouched');
 var hunt = RPG.buildPack('internship', {}, GM_NOW, gmSkills);
 ok(hunt[0].kind === 'main' && hunt[0].steps[0].diff === 'easy' && hunt.filter(function (it) { return it.kind === 'habit'; }).length === 2, 'the internship pack is a main quest that starts easy, plus two habits');
 ok(RPG.buildPack('sleep', {}, GM_NOW, gmSkills).some(function (it) { return it.kind === 'monster'; }), 'the sleep pack names a monster');
@@ -1600,6 +1618,178 @@ console.log('\nEarned titles (bestTitle, TITLE_RANK)');
   ok(fresh.some(function (a) { return a.id === 'first_blood'; }) && c.hero.title === 'First Blood', 'earning an achievement puts the title on by itself');
   c.hero.title = 'Typed by hand';
   ok(RPG.migrate(JSON.parse(JSON.stringify(c))).hero.title === 'First Blood', 'migrate replaces a typed title with the earned one');
+})();
+
+console.log('\nQuest folders (batch 4)');
+(function () {
+  var s = RPG.migrate(RPG.newState('Filer', '🧙'));
+  ok(Array.isArray(s.folders) && s.folders.length === 0, 'a hero starts with no folders');
+  ok(A.addFolder(s, '   ') === null && A.addFolder(s, '') === null, 'a folder needs a name');
+  var school = A.addFolder(s, '  School   stuff ');
+  ok(school && school.name === 'School stuff' && school.open === true && /^[A-Za-z0-9_-]+$/.test(school.id), 'a new folder is trimmed, open, with a safe id');
+  ok(A.addFolder(s, new Array(80).join('x')).name.length === 40, 'a folder name is capped at 40 characters');
+  var side = A.addQuest(s, { title: 'Book the room', folder: school.id });
+  var daily = A.addQuest(s, { title: 'Flashcards', recurring: true, folder: school.id });
+  var loose = A.addQuest(s, { title: 'Loose task', folder: 'not-a-folder' });
+  ok(side.folder === school.id && daily.folder === school.id && !loose.folder, 'side quests and dailies can be added straight into a folder; an unknown folder is ignored');
+  var g = A.addGoal(s, { title: 'Pass the exam' });
+  var step = A.addQuest(s, { title: 'Read chapter 1', main: g.id, folder: school.id });
+  ok(!step.folder && A.setFolder(s, 'quest', step.id, school.id) === null, 'a step stays inside its main quest and cannot be filed on its own');
+  ok(A.setFolder(s, 'goal', g.id, school.id).folder === school.id, 'a main quest can go in a folder');
+  ok(A.setFolder(s, 'quest', loose.id, school.id).folder === school.id && A.setFolder(s, 'quest', loose.id, null).folder === null, 'a quest moves in and back out');
+  ok(A.toggleFolder(s, school.id, false).open === false, 'a folder remembers being folded');
+  ok(A.renameFolder(s, school.id, 'School') .name === 'School' && A.renameFolder(s, school.id, '  ') === null, 'rename needs a real name');
+  // promote and delete keep things in their folder
+  var promo = A.addQuest(s, { title: 'Write the thesis', folder: school.id });
+  ok(A.promoteQuest(s, promo.id).folder === school.id, 'a side quest promoted to a main quest stays in its folder');
+  A.deleteGoal(s, g.id);
+  ok(s.quests.find(function (q) { return q.id === step.id; }).folder === school.id, 'deleting a filed main quest leaves its steps as side quests in the same folder');
+  // deleting a folder never deletes quests
+  var n = s.quests.length;
+  ok(A.deleteFolder(s, school.id) === true && s.quests.length === n && s.quests.every(function (q) { return !q.folder; }) && s.goals.every(function (x) { return !x.folder; }), 'deleting a folder keeps every quest and unfiles them');
+  // migrate: an older save gains an empty list; broken folders are repaired or dropped
+  var old = RPG.newState('Old', '🧙'); delete old.folders;
+  ok(Array.isArray(RPG.migrate(old).folders), 'an older save gets an empty folder list');
+  var bad = RPG.migrate(RPG.newState('Bad', '🧙'));
+  bad.folders = [{ id: "f');window.__pwned=1;//", name: '<b>Work</b>', open: 'yes' }, { id: 'ok-1', name: '   ' }, { id: 'ok-1', name: 'Twin' }, null, 'junk'];
+  var bq = A.addQuest(bad, { title: 'Filed' }); bq.folder = "f');window.__pwned=1;//";
+  var gq = A.addQuest(bad, { title: 'Ghost link' }); gq.folder = 'nowhere';
+  var bm = RPG.migrate(JSON.parse(JSON.stringify(bad)));
+  ok(bm.folders.length === 2 && bm.folders.every(function (f) { return /^[A-Za-z0-9_-]+$/.test(f.id) && typeof f.open === 'boolean'; }) && JSON.stringify(bm).indexOf('__pwned') < 0, 'an unsafe folder id gets a fresh one, a duplicate and junk are dropped');
+  var mq = bm.quests.find(function (q) { return q.title === 'Filed'; });
+  ok(mq.folder === bm.folders[0].id && bm.folders[0].name === '<b>Work</b>' && bm.folders[1].name === 'Folder', 'the quest follows its folder to the new id; a blank name becomes "Folder" (the UI escapes names)');
+  ok(bm.quests.find(function (q) { return q.title === 'Ghost link'; }).folder === null, 'a link to a folder that is not there is dropped');
+  ok(JSON.stringify(RPG.migrate(JSON.parse(JSON.stringify(bm)))) === JSON.stringify(bm), 'migrating the repaired save again changes nothing');
+})();
+
+console.log('\nFocus by project (batch 5)');
+(function () {
+  var s = RPG.migrate(RPG.newState('Focus', '🧙'));
+  var g = A.addGoal(s, { title: 'CFA certification' }), st = A.addQuest(s, { title: 'Ethics', main: g.id });
+  var side = A.addQuest(s, { title: 'Pitch deck' }), f = A.addFolder(s, 'Startup');
+  A.setFolder(s, 'quest', side.id, f.id);
+  var t0 = Date.now();
+  function run(o, min) { o.now = t0; o.work = 90; o.brk = 0; A.startFocus(s, o); return A.stopFocus(s, t0 + min * 60000); }
+  run({ questId: st.id }, 30);
+  ok(s.log[0].goal === g.id && s.log[0].quest === st.id && !s.log[0].folder, 'a session on a step records its main quest and the step');
+  ok(g.focusMin === 30 && st.focusMin === 30, 'and banks the time on both');
+  run({ questId: side.id }, 25);
+  ok(s.log[0].folder === f.id && !s.log[0].goal, 'a session on a filed side quest records its folder');
+  run({}, 15);
+  ok(!s.log[0].goal && !s.log[0].quest && !s.log[0].folder, 'a session with no link records no project');
+  var r = RPG.focusByProject(s);
+  ok(r.goals[g.id].week === 30 && r.goals[g.id].month === 30 && r.folders[f.id].month === 25 && r.list.length === 2 && r.list[0].id === g.id, 'the report totals each project, most first');
+  // a Sunday and the Monday after: the week resets on Monday, the month does not
+  var sun = new Date(2026, 10, 29, 12), mon = new Date(2026, 10, 30, 12);   // Sun 29 and Mon 30 November 2026
+  var w2 = RPG.migrate(RPG.newState('Week', '🧙')), g2 = A.addGoal(w2, { title: 'Thesis' });
+  w2.log.push({ t: sun.toISOString(), day: '2026-11-29', icon: '⏳', text: 'x', xp: 0, coins: 0, hp: 0, min: 50, goal: g2.id });
+  ok(RPG.focusByProject(w2, sun).goals[g2.id].week === 50 && RPG.focusByProject(w2, mon).goals[g2.id].week === 0 && RPG.focusByProject(w2, mon).goals[g2.id].month === 50, 'Sunday counts for its week; on Monday the week starts again but the month keeps it');
+  // a broken id on a focus line is cleaned like any other link
+  var bad = RPG.migrate(RPG.newState('Bad', '🧙'));
+  bad.log.push({ t: sun.toISOString(), day: '2026-11-29', icon: '⏳', text: 'x', xp: 0, coins: 0, hp: 0, min: 5, goal: "g');alert(1);//", folder: 'nowhere' });
+  var bm = RPG.migrate(JSON.parse(JSON.stringify(bad)));
+  ok(JSON.stringify(bm).indexOf('alert(1)') < 0 && !('goal' in bm.log[bm.log.length - 1]), 'an unsafe project id on a focus line is dropped');
+})();
+
+console.log('\nThe gold mine (batch 7)');
+(function () {
+  var s = RPG.migrate(RPG.newState('Miner', '🧙'));
+  var m0 = RPG.mine(s);
+  ok(m0.ingots === 0 && m0.pct === 0 && m0.left === 300 && RPG.MINE_MIN_PER_INGOT === 300, 'a new hero has an empty vault and a 5h vein ahead');
+  s.counters.focusMin = 299;
+  ok(RPG.mine(s).ingots === 0 && RPG.mine(s).left === 1, 'one minute short of 5h is still no ingot');
+  s.counters.focusMin = 300;
+  ok(RPG.mine(s).ingots === 1 && RPG.mine(s).min === 0, 'five hours of focus is one ingot, and the next vein starts at zero');
+  s.counters.focusMin = 3125;
+  var m = RPG.mine(s);
+  ok(m.ingots === 10 && m.chests === 1 && m.loose === 0 && m.min === 125, 'ten ingots fill a chest');
+  var capped = RPG.mine(s, 999);
+  ok(RPG.mine(s, 40).min === 165 && capped.ingots * 300 + capped.min === 3125 + 240, 'a running session adds its minutes, capped like the payout (4h)');
+  // a real session banks its minutes, and the vault follows
+  var t = Date.now(), w = RPG.migrate(RPG.newState('Dig', '🧙'));
+  w.counters.focusMin = 290;
+  A.startFocus(w, { work: 50, brk: 0, now: t }); A.stopFocus(w, t + 20 * 60000);
+  ok(RPG.mine(w).ingots === 1 && RPG.mine(w).min === 10, 'collecting a session past the 5h mark banks the ingot');
+  // nothing new is stored: the vault survives a save round-trip and migrate
+  var back = RPG.migrate(JSON.parse(JSON.stringify(w)));
+  ok(RPG.mine(back).ingots === 1 && !('mine' in back), 'the vault is read from lifetime focus, so a reload or a sync keeps it with no new field');
+})();
+
+console.log('\nThe vault: pickaxes and titles');
+(function () {
+  var s = RPG.migrate(RPG.newState('Vault', '🧙'));
+  ok(RPG.mine(s).pick.id === 'iron' && RPG.mine(s).next.id === 'gold' && RPG.mine(s).next.more === 2, 'a new miner has the iron pickaxe; gold comes at 2 gold bars');
+  s.counters.focusMin = 10 * 300;
+  ok(RPG.mine(s).pick.id === 'diamond' && RPG.mine(s).next.id === 'ruby', '10 gold bars: diamond, ruby next');
+  s.counters.focusMin = 100 * 300;
+  ok(RPG.mine(s).pick.id === 'star' && RPG.mine(s).next === null, '100 gold bars: the last pickaxe, nothing after');
+  var a = RPG.migrate(RPG.newState('Titles', '🧙')); a.counters.focusMin = 10 * 300;
+  RPG.checkAchievements(a);
+  ok(a.achievements.some(function (x) { return x.id === 'gold_10'; }) && !a.achievements.some(function (x) { return x.id === 'gold_50'; }), 'a full chest earns Prospector');
+  ok(RPG.TITLE_RANK.indexOf('gold_10') > RPG.TITLE_RANK.indexOf('focus_25h') && RPG.TITLE_RANK.indexOf('gold_100') > RPG.TITLE_RANK.indexOf('gold_50'), 'the vault titles rank above Monk Mode, and climb with the vault');
+})();
+
+console.log('\nMine sounds setting');
+(function () {
+  var s = RPG.migrate(RPG.newState('Quiet', '🧙'));
+  ok(s.settings.mineSounds === false, 'mine sounds start off');
+  var old = RPG.newState('Old', '🧙'); delete old.settings.mineSounds; old.settings.mineSounds = 'yes';
+  ok(RPG.migrate(old).settings.mineSounds === false, 'a save with a broken value goes back to off');
+  var on = RPG.newState('On', '🧙'); on.settings.mineSounds = true;
+  ok(RPG.migrate(on).settings.mineSounds === true, 'turned on, it stays on');
+})();
+
+console.log('\nThe daily focus goal and its streak');
+(function () {
+  var s = RPG.migrate(RPG.newState('Goal', '🧙')), t = Date.now();
+  var g0 = RPG.focusGoal(s);
+  ok(g0.on && g0.goal === 60 && g0.today === 0 && g0.streak === 0, 'a new hero aims for an hour a day');
+  ok(RPG.focusGoal(s, 25).today === 25 && !RPG.focusGoal(s, 25).met && RPG.focusGoal(s, 70).met && RPG.focusGoal(s, 70).streak === 1, 'a running session counts towards today, and shows the streak it would start');
+  A.startFocus(s, { work: 90, brk: 0, now: t }); var r = A.stopFocus(s, t + 65 * 60000);
+  ok(r.dayGoal && r.dayGoal.streak === 1 && s.counters.focusGoalDay === RPG.todayKey() && s.counters.focusGoalBest === 1, 'the session that reaches it starts a 1-day streak');
+  A.startFocus(s, { work: 90, brk: 0, now: t }); var r2 = A.stopFocus(s, t + 30 * 60000);
+  ok(!r2.dayGoal && s.counters.focusGoalStreak === 1, 'more focus the same day does not count twice');
+  // yesterday reached: today makes it 4 in a row
+  var y = new Date(); y.setDate(y.getDate() - 1);
+  var s2 = RPG.migrate(RPG.newState('Streak', '🧙'));
+  s2.counters.focusGoalDay = RPG.todayKey(y); s2.counters.focusGoalStreak = 3; s2.counters.focusGoalBest = 3;
+  ok(RPG.focusGoal(s2).streak === 3, 'a streak from yesterday is still alive today');
+  A.startFocus(s2, { work: 90, brk: 0, now: t }); A.stopFocus(s2, t + 61 * 60000);
+  ok(s2.counters.focusGoalStreak === 4 && s2.counters.focusGoalBest === 4, 'reaching it today makes 4 days in a row');
+  // a gap breaks it
+  var old = new Date(); old.setDate(old.getDate() - 3);
+  var s3 = RPG.migrate(RPG.newState('Gap', '🧙')); s3.counters.focusGoalDay = RPG.todayKey(old); s3.counters.focusGoalStreak = 9;
+  ok(RPG.focusGoal(s3).streak === 0, 'after a missed day the streak shows 0');
+  A.startFocus(s3, { work: 90, brk: 0, now: t }); A.stopFocus(s3, t + 61 * 60000);
+  ok(s3.counters.focusGoalStreak === 1, 'and starts again at 1');
+  // off, and bad values
+  ok(A.setFocusGoal(s3, 0) === 0 && !RPG.focusGoal(s3).on && A.setFocusGoal(s3, 9999) === null, 'the goal can be turned off; silly values are refused');
+  var bad = RPG.migrate(RPG.newState('Bad', '🧙')); bad.settings.focusGoal = 'lots'; bad.counters.focusGoalDay = '<b>x</b>';
+  var bm = RPG.migrate(JSON.parse(JSON.stringify(bad)));
+  ok(bm.settings.focusGoal === 60 && bm.counters.focusGoalDay === null, 'a broken goal or day in a save is repaired');
+  var older = RPG.newState('Old', '🧙'); delete older.settings.focusGoal; delete older.counters.focusGoalStreak;
+  var om = RPG.migrate(older);
+  ok(om.settings.focusGoal === 60 && om.counters.focusGoalStreak === 0, 'an older save gets the hour goal and an empty streak');
+})();
+
+console.log('\nSwitch task mid-session');
+(function () {
+  var s = RPG.migrate(RPG.newState('Sw', '🧙')), g = A.addGoal(s, { title: 'CFA' }), t = Date.now();
+  A.startFocus(s, { work: 50, brk: 10, now: t, goalId: g.id, label: 'old' });
+  var r = A.switchFocus(s, { label: 'new' }, t + 20 * 60000);
+  ok(r.collected && r.collected.minutes === 20 && g.focusMin === 20 && s.log[0].text.indexOf('old') >= 0, 'switching collects the 20 minutes for the old task');
+  ok(s.activeFocus.label === 'new' && s.activeFocus.phase === 'work' && s.activeFocus.phaseEnd === t + 50 * 60000, 'the same work phase carries on for the new task');
+  ok(A.focusWorkedMs(s, t + 20 * 60000) === 0 && Math.floor(A.focusWorkedMs(s, t + 30 * 60000) / 60000) === 10, 'worked time starts again from zero at the switch');
+  A.tickFocus(s, t + 50 * 60000);
+  var r2 = A.stopFocus(s, t + 50 * 60000);
+  ok(r2.minutes === 30 && s.log[0].text.indexOf('new') >= 0, 'the end of the phase collects only the 30 minutes after the switch');
+  var s2 = RPG.migrate(RPG.newState('Sw2', '🧙'));
+  A.startFocus(s2, { work: 25, brk: 5, now: t, label: 'a' });
+  var r3 = A.switchFocus(s2, { label: 'b' }, t + 3 * 60000);
+  ok(r3.collected === null && Math.floor(A.focusWorkedMs(s2, t + 3 * 60000) / 60000) === 3 && s2.activeFocus.label === 'b', 'under 5 minutes nothing is collected: the time moves to the new task');
+  ok(A.switchFocus(RPG.migrate(RPG.newState('N', '🧙')), {}) === null, 'no session, nothing to switch');
+  var back = RPG.migrate(JSON.parse(JSON.stringify(s2)));
+  ok(back.activeFocus && back.activeFocus.label === 'b', 'a switched session survives a reload');
 })();
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

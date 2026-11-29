@@ -33,7 +33,7 @@ function skillColorById(id){
   return SKILL_PALETTE[(idx>=0?idx:0)%SKILL_PALETTE.length];
 }
 function skillLabelById(id){
-  if(id==='__none') return '· untagged';
+  if(id==='__none') return 'Untagged';
   var s=state.skills.find(function(k){return k.id===id;}); return s? esc(s.icon)+' '+esc(s.name) : '?';
 }
 function fmtHm(min){ var h=Math.floor(min/60), m=Math.round(min%60); return (h?h+'h ':'')+m+'m'; }
@@ -80,15 +80,27 @@ var THEMES={
   daylight: {name:'Daylight', bg:'#f1ece1',panel:'#ffffff',panel2:'#f5f0e6',line:'#d9cfba',accent:'#b4740a',
              ink:'#20192b',muted:'#5c5468',light:true}
 };
+/* Study music for the Focus timer. icon and label make the tile on the
+   Focus screen; group is the row it sits in. id is a YouTube video played in
+   the docked player; gen is a sound made in the browser itself (works
+   offline, no video). The videos are long uploads meant for studying; if one
+   is taken down or stops embedding, swap its id. name (icon + label) is
+   what the docked player shows. */
 var MUSIC={
-  none:{name:'🔇 No music',id:null},
-  lofi:{name:'🎧 Lofi study mix',id:'lTRiuFIWV54'},
-  synth:{name:'🌆 Synthwave radio',id:'4xDzrJKXOOY'},
-  epic:{name:'🏮 Epic Chinese',id:'hjQ0q6lz-pY'},
-  valhalla:{name:'🪓 Valhalla',id:'x67GelOetvo'},
-  craft:{name:'⛏️ Minecraft',id:'vCTRNKPJr40'},
-  custom:{name:'🔗 Custom YouTube URL',id:null}
+  none:{icon:'🔇',label:'Silence',group:'other',id:null},
+  lofi:{icon:'🎧',label:'Lofi',group:'music',id:'lTRiuFIWV54'},
+  jazz:{icon:'☕',label:'Jazz café',group:'music',id:'rO1WZ98A-_w'},
+  piano:{icon:'🎹',label:'Piano',group:'music',id:'Fd_Ey5FcrIQ'},
+  classical:{icon:'🎻',label:'Classical',group:'music',id:'Y5Qtd2cFqkY'},
+  synth:{icon:'🌆',label:'Synthwave',group:'music',id:'4xDzrJKXOOY'},
+  epic:{icon:'🏮',label:'Epic Chinese',group:'music',id:'hjQ0q6lz-pY'},
+  valhalla:{icon:'🪓',label:'Valhalla',group:'music',id:'x67GelOetvo'},
+  craft:{icon:'🧱',label:'Minecraft',group:'music',id:'vCTRNKPJr40'},
+  rain:{icon:'🌧️',label:'Rain',group:'sounds',id:'mXM94Y4jp4M'},
+  brown:{icon:'🟤',label:'Brown noise',group:'sounds',gen:'brown'},
+  custom:{icon:'🔗',label:'Your link',group:'other',id:null}
 };
+Object.keys(MUSIC).forEach(function(k){ MUSIC[k].name=MUSIC[k].icon+' '+MUSIC[k].label; });
 
 var pickedTheme=null;            // onboarding live preview (no state yet)
 function applyTheme(){
@@ -503,7 +515,7 @@ function renderHUD(){
          and streak stay on the right. */
       '<div class="who"><div class="name"><span class="nm">'+esc(h.name)+'</span>'+asc+cloudChip+'</div>'+
         /* the earned title (RPG.bestTitle) */
-        '<div class="htitle">'+(h.title?'✦ '+esc(h.title):'<span class="none">No title yet</span>')+'</div>'+
+        (h.title?'<div class="htitle">✦ '+esc(h.title)+'</div>':'')+
         '<div class="hlv"><span class="lvl">LV.'+h.level+'</span>'+
         '<span class="rank" role="button" tabindex="0" style="color:'+col+';border-color:'+col+';cursor:pointer" title="Rank '+r.code+', '+esc(r.name)+' - see all ranks & how prestige works" aria-label="Rank '+r.code+', '+esc(r.name)+'. See all ranks and how prestige works" onclick="openRanks()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openRanks()}">'+r.code+'</span>'+
         '<span class="hrank">'+esc(r.name)+'</span></div></div>'+
@@ -628,7 +640,7 @@ function diffChip(d){ return '<span class="chip '+d+'">'+RPG.DIFF[d].label+' · 
 /* illustrated empty state: a friendly scene instead of a bare line of text */
 function emptyState(icon,title,hint,cta){
   return '<div class="ebox"><div class="eicon" aria-hidden="true">'+icon+'</div>'+
-    '<div class="etitle">'+title+'</div><div class="ehint">'+hint+'</div>'+(cta||'')+'</div>';
+    '<div class="etitle">'+title+'</div>'+(hint?'<div class="ehint">'+hint+'</div>':'')+(cta||'')+'</div>';
 }
 function skillOptions(sel){
   return '<option value="">- skill -</option>'+state.skills.map(function(s){
@@ -766,6 +778,7 @@ function rowMenu(kind,id){
     head=esc(q.title); info=d.label+' · '+payTxt(d.xp,d.coins)+((q.focusMin||0)>0?' · '+fmtHm(q.focusMin)+' focused':'');
     if(!done&&(!q.recurring||active)) a('timer','Focus on it','focusOnQuest(\''+id+'\')');
     if(!q.recurring&&!done&&!q.main) a('arrow-up-right','Make it a main quest','promoteQ(\''+id+'\')');
+    if(!q.main) a('folder',q.folder?'Move to another folder':'Move to a folder','folderPicker(\'q\',\''+id+'\')');
     a('pencil','Edit','editQuestModal(\''+id+'\')');
     a('trash-2','Delete','delQuest(\''+id+'\')','danger');
   } else if(kind==='h'||kind==='m'){
@@ -780,8 +793,14 @@ function rowMenu(kind,id){
     var p=A.goalProgress(state,g.id);
     head='🏆 '+esc(g.title); info=p.done+' of '+p.total+' steps done · completing pays '+payTxt(300,150);
     a('check','Complete it','doGoal(\''+id+'\')');
+    a('folder',g.folder?'Move to another folder':'Move to a folder','folderPicker(\'g\',\''+id+'\')');
     a('pencil','Edit','editGoalModal(\''+id+'\')');
     a('trash-2','Delete','delGoal(\''+id+'\')','danger');
+  } else if(kind==='f'){
+    var fo=(state.folders||[]).find(function(x){return x.id===id;}); if(!fo) return;
+    head=esc(fo.name); info='Deleting a folder keeps its quests: they go back to their usual sections.';
+    a('pencil','Rename','folderRename(\''+id+'\')');
+    a('trash-2','Delete the folder','delFolder(\''+id+'\')','danger');
   } else return;
   var m=$('#modal'); m.className='modal show';
   m.innerHTML='<div class="box rowmenu"><div class="rmhead">'+head+'</div>'+(info?'<div class="rminfo">'+info+'</div>':'')+
@@ -861,7 +880,9 @@ function goalCard(g){
   return '<div class="goal'+(flashIds[g.id]?' fresh':'')+'"><div class="t"><div class="title">🏆 '+esc(g.title)+'</div>'+moreBtn('g',g.id,'main quest')+'</div>'+
     (g.note?'<div class="hint">'+esc(g.note)+'</div>':'')+
     '<div class="bar"><i style="width:'+pct+'%"></i></div>'+
-    '<div class="pct">'+p.done+' / '+p.total+' steps · '+pct+'%'+((g.focusMin||0)>0?' · ⏳ '+fmtHm(g.focusMin)+' invested':'')+'</div>'+
+    /* no percentage: the bar right above already shows it */
+    '<div class="pct">'+p.done+'/'+p.total+' steps</div>'+
+    goalFocusHtml(g)+
     '<div class="steps">'+shown.map(stepRow).join('')+'</div>'+
     (more>0?'<button type="button" class="btn ghost small stepsmore" onclick="goalOpen[\''+g.id+'\']=true;render()">Show all '+steps.length+' steps</button>'
       :(all&&steps.length>3?'<button type="button" class="btn ghost small stepsmore" onclick="goalOpen[\''+g.id+'\']=false;render()">Show less</button>':''))+
@@ -894,35 +915,152 @@ function addForm(key,label,inner,explain){
     (explain?'<span class="afplus">'+svgIcon('plus','sm')+'</span><span class="aftext"><b>'+label+'</b><small>'+explain+'</small></span>':svgIcon('plus','sm')+' '+label)+
     '</summary><div class="form">'+inner+'</div></details>';
 }
+/* ---------- quest folders ----------
+   The user's own groups (School, Admin, Internship...). A folder holds side
+   quests, dailies and main quests (a main quest brings its steps). Filed
+   items show only in their folder; the usual sections keep the rest. The
+   engine side (state.folders, A.addFolder and friends) is in core.js.
+   Every id that goes into an onclick here (folder, quest, main quest) is one
+   migrate has checked is letters, digits, _ or -. */
+function folderForm(){
+  return '<div class="row"><input id="fName" maxlength="40" placeholder="School, Admin, Internship…" '+
+    'onkeydown="if(event.key===\'Enter\'){event.preventDefault();addFolderUI()}"><button class="btn go" onclick="addFolderUI()">Create</button></div>';
+}
+/* the folder choice in an add form, only once a folder exists */
+function folderSelect(sel){
+  var fs=state.folders||[]; if(!fs.length) return '';
+  return '<div class="row"><select id="'+sel+'" aria-label="Folder"><option value="">No folder</option>'+
+    fs.map(function(f){ return '<option value="'+f.id+'">📁 '+esc(f.name)+'</option>'; }).join('')+'</select></div>';
+}
+function folderPicked(sel){ var el=$('#'+sel); return (el&&el.value)||null; }
+function folderItems(fid){
+  return {
+    goals:state.goals.filter(function(g){ return !g.doneOn && g.folder===fid; }),
+    dailies:state.quests.filter(function(q){ return q.recurring && q.folder===fid; }),
+    sides:state.quests.filter(function(q){ return !q.recurring && !q.doneOn && !q.main && q.folder===fid; })
+  };
+}
+function foldersPanel(){
+  var fs=state.folders||[]; if(!fs.length) return '';
+  return '<div class="panel folders"><h3>Folders <span class="cnt">'+fs.length+'</span></h3>'+
+    fs.map(folderBox).join('')+
+    addForm('folder','New folder',folderForm())+'</div>';
+}
+function folderBox(f){
+  var it=folderItems(f.id), n=it.goals.length+it.dailies.length+it.sides.length;
+  return '<details class="fold qfolder"'+(f.open?' open':'')+' ontoggle="folderToggle(\''+f.id+'\',this.open)">'+
+    '<summary>'+svgIcon('chevron-down','sm')+'<span class="fname">'+esc(f.name)+'</span><span class="cnt">'+n+'</span>'+
+      '<button type="button" class="btn ghost more" aria-label="More for this folder" title="More" onclick="event.preventDefault();event.stopPropagation();rowMenu(\'f\',\''+f.id+'\')">'+svgIcon('more-horizontal')+'</button></summary>'+
+    '<div class="fbody">'+
+      it.goals.map(goalCard).join('')+it.dailies.map(questRow).join('')+it.sides.map(questRow).join('')+
+      (n?'':'<div class="hint fempty">Empty for now. Move a quest here from its ⋯ menu, or add one below.</div>')+
+      addForm('fq_'+f.id,'Add a side quest here','<div class="row"><input id="fqIn_'+f.id+'" placeholder="A task for '+esc(f.name)+'…" '+
+        'onkeydown="if(event.key===\'Enter\'){event.preventDefault();addToFolder(\''+f.id+'\')}"><button class="btn go" onclick="addToFolder(\''+f.id+'\')">Add</button></div>')+
+    '</div></details>';
+}
+/* the toggle event also fires when a folder is drawn open, so only a real
+   change is saved (otherwise every redraw would queue a cloud save) */
+function folderToggle(id,open){
+  var f=(state.folders||[]).find(function(x){return x.id===id;});
+  if(f && f.open!==open){ A.toggleFolder(state,id,open); persist(); }
+}
+function addFolderUI(){
+  var el=$('#fName'), f=A.addFolder(state, el?el.value:'');
+  if(!f){ if(el) el.focus(); return; }
+  openForms.folder=false; persist(); render();
+  toast('📁 <span class="p">Folder “'+esc(f.name)+'” created. Move quests in from their ⋯ menu.</span>');
+}
+function addToFolder(fid){
+  var el=$('#fqIn_'+fid), t=el?el.value.trim():''; if(!t) return;
+  A.addQuest(state,{title:t,diff:'normal',folder:fid}); persist(); render();
+  var again=$('#fqIn_'+fid); if(again){ try{ again.focus(); }catch(e){} }
+}
+/* Move to folder: the folders, "take it out", and a new folder in one go */
+function folderPicker(kind,id){
+  var it=(kind==='g'?state.goals:state.quests).find(function(x){return x.id===id;}); if(!it) return;
+  var fs=state.folders||[];
+  var m=$('#modal'); m.className='modal show';
+  m.innerHTML='<div class="box rowmenu fpick"><div class="rmhead">Move to a folder</div><div class="rminfo">'+esc(it.title)+'</div>'+
+    '<div class="rmacts">'+fs.map(function(f){ var on=it.folder===f.id;
+      return '<button type="button" class="rmact'+(on?' on':'')+'" aria-pressed="'+on+'" onclick="moveToFolder(\''+kind+'\',\''+id+'\',\''+f.id+'\')">'+svgIcon('folder')+'<span>'+esc(f.name)+'</span></button>'; }).join('')+
+      (it.folder?'<button type="button" class="rmact" onclick="moveToFolder(\''+kind+'\',\''+id+'\',null)">'+svgIcon('x')+'<span>Take it out of its folder</span></button>':'')+
+    '</div>'+
+    '<div class="flabel">'+(fs.length?'Or a new folder':'New folder')+'</div>'+
+    '<div class="row"><input id="fpNew" maxlength="40" placeholder="School, Admin, Internship…" onkeydown="if(event.key===\'Enter\'){event.preventDefault();moveToNewFolder(\''+kind+'\',\''+id+'\')}">'+
+      '<button class="btn go" onclick="moveToNewFolder(\''+kind+'\',\''+id+'\')">Create and move</button></div>'+
+    '<button type="button" class="btn ghost wide" onclick="closeModal()">Cancel</button></div>';
+  m.setAttribute('aria-label','Move to a folder');
+}
+function moveToFolder(kind,id,fid){
+  var it=A.setFolder(state,kind==='g'?'goal':'quest',id,fid); if(!it) return;
+  /* open the folder it went into, so the quest is where the eye goes next */
+  if(fid) A.toggleFolder(state,fid,true);
+  persist(); closeModal(); render();
+  var f=fid?(state.folders||[]).find(function(x){return x.id===fid;}):null;
+  toast('📁 <span class="p">'+(f?'Moved to “'+esc(f.name)+'”':'Out of its folder')+'</span>');
+}
+function moveToNewFolder(kind,id){
+  var el=$('#fpNew'), f=A.addFolder(state, el?el.value:'');
+  if(!f){ if(el) el.focus(); return; }
+  moveToFolder(kind,id,f.id);
+}
+function folderRename(id){
+  var f=(state.folders||[]).find(function(x){return x.id===id;}); if(!f) return;
+  var m=$('#modal'); m.className='modal show';
+  m.innerHTML='<div class="box rowmenu"><div class="rmhead">Rename folder</div>'+
+    '<div class="row"><input id="frName" maxlength="40" value="'+esc(f.name)+'" onkeydown="if(event.key===\'Enter\'){event.preventDefault();folderSaveName(\''+id+'\')}">'+
+    '<button class="btn go" onclick="folderSaveName(\''+id+'\')">Save</button></div>'+
+    '<button type="button" class="btn ghost wide" onclick="closeModal()">Cancel</button></div>';
+  m.setAttribute('aria-label','Rename folder');
+  var el=$('#frName'); if(el){ try{ el.focus(); el.select(); }catch(e){} }
+}
+function folderSaveName(id){
+  var el=$('#frName'); if(!A.renameFolder(state,id,el?el.value:'')){ if(el) el.focus(); return; }
+  persist(); closeModal(); render();
+}
+function delFolder(id){
+  var f=(state.folders||[]).find(function(x){return x.id===id;});
+  withUndo('📁 Folder deleted'+(f?': '+esc(f.name):'')+'. Its quests are back in their sections.', function(){ A.deleteFolder(state,id); });
+}
 function renderQuests(){
-  var dailies=state.quests.filter(function(q){return q.recurring;});
+  /* a quest or main quest in a folder is shown in its folder (foldersPanel),
+     not in its usual section below */
+  var dailies=state.quests.filter(function(q){return q.recurring && !q.folder;});
   var chest=A.chestStatus(state);
-  var sides=state.quests.filter(function(q){return !q.recurring && !q.doneOn && !q.main;});
-  var goalsOpen=state.goals.filter(function(g){return !g.doneOn;});
+  var sides=state.quests.filter(function(q){return !q.recurring && !q.doneOn && !q.main && !q.folder;});
+  var goalsOpen=state.goals.filter(function(g){return !g.doneOn && !g.folder;});
+  /* when a section is empty only because its quests are filed, say so
+     instead of the "nothing yet" invitation */
+  var filedNote=function(what){ return '<div class="hint fnote">'+svgIcon('folder','sm')+' Your '+what+' are in your folders above.</div>'; };
   var goalHtml=goalsOpen.map(goalCard).join('') ||
-    emptyState('🏆','No main quest yet','The exam, the essay, the internship: a big goal with steps.');
+    (state.goals.some(function(g){ return !g.doneOn && g.folder; })?filedNote('main quests'):
+    emptyState('🏆','No main quest yet',''));
   $('#view').innerHTML=(sysOn('boss')?bossStrip():'')+
+    foldersPanel()+
     '<div class="panel mains"><h3>Main quests'+(goalsOpen.length?' <span class="cnt">'+goalsOpen.length+'</span>':'')+'</h3>'+goalHtml+
       addForm('g','New main quest','<div class="row"><input id="gTitle" placeholder="Pass my driving test…">'+
-      '<button class="btn go" onclick="addGoal()">Add</button></div>','A big goal you split into steps, like an exam or an internship hunt.')+'</div>'+
+      '<button class="btn go" onclick="addGoal()">Add</button></div>'+folderSelect('gFolder'),'A big goal you split into steps, like an exam or an internship hunt.')+'</div>'+
     '<div class="grid two">'+
     '<div><div class="panel"><h3>Daily quests'+chestChip()+'</h3>'+
-      (dailies.map(questRow).join('')||emptyState('🔁','No dailies yet','A task that resets every morning and feeds the daily chest.'))+
+      (dailies.map(questRow).join('')||(state.quests.some(function(q){ return q.recurring && q.folder; })?filedNote('dailies'):emptyState('🔁','No dailies yet','A task that resets every morning and feeds the daily chest.')))+
       addForm('d','New daily','<input id="dTitle" placeholder="Stretch every weekday…" oninput="quickParse(\'d\')"><div class="hint" id="dHint"></div>'+
       '<div class="row"><select id="dDiff" aria-label="Difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option><option value="epic">Epic</option></select>'+
-      '<select id="dSkill" aria-label="Life area">'+skillOptions()+'</select></div>'+
+      '<select id="dSkill" aria-label="Life area">'+skillOptions()+'</select></div>'+folderSelect('dFolder')+
       '<div class="daysrow"><span class="plabel">repeat on:</span>'+MON_ORDER.map(function(i){
         return '<button type="button" class="dow'+(pendingDays.indexOf(i)>=0?' on':'')+'" onclick="toggleDow('+i+')">'+DOW[i][0]+'</button>';
       }).join('')+'<span class="hint">none = every day</span></div>'+
       '<button class="btn wide go" onclick="addDaily()">Add daily</button>','Repeats every day, or on the days you pick. Clear them all to open the daily chest.')+'</div>'+
     '<details class="panel deadlines"'+(openForms.deadlines?' open':'')+' ontoggle="openForms.deadlines=this.open">'+agendaPanel()+'</details></div>'+
     '<div class="panel"><h3>Side quests'+(sides.length?' <span class="cnt">'+sides.length+'</span>':'')+'</h3>'+
-      (sides.map(questRow).join('')||emptyState('📌','No side quests','One-off tasks, with a due date if they have one.'))+
+      (sides.map(questRow).join('')||(state.quests.some(function(q){ return !q.recurring && !q.doneOn && !q.main && q.folder; })?filedNote('side quests'):emptyState('📌','No side quests','')))+
       addForm('q','New side quest','<input id="qTitle" placeholder="Book dentist by friday hard…" oninput="quickParse(\'q\')"><div class="hint" id="qHint"></div>'+
       '<div class="row"><select id="qDiff" aria-label="Difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option><option value="epic">Epic</option></select>'+
       '<select id="qSkill" aria-label="Life area">'+skillOptions()+'</select>'+
-      '<input type="date" id="qDue" title="Due date (optional)" aria-label="Due date"></div>'+
-      '<button class="btn wide go" onclick="addQuest()">Add side quest</button>','A one-off task, with a due date if it has one.')+'</div></div>';
+      '<input type="date" id="qDue" title="Due date (optional)" aria-label="Due date"></div>'+folderSelect('qFolder')+
+      '<button class="btn wide go" onclick="addQuest()">Add side quest</button>','A one-off task, with a due date if it has one.')+
+      /* before the first folder exists, the way to make one sits here */
+      ((state.folders||[]).length?'':addForm('folder','New folder',folderForm(),'Group quests that belong together, like School or Admin.'))+
+      '</div></div>';
 }
 /* toggle a weekday chip in place - must NOT re-render, or it wipes the half-typed quest form */
 function toggleDow(n){
@@ -985,12 +1123,20 @@ function bossKillScreen(r){
   });
 }
 
+function clearStepDates(){
+  var n=A.clearSuggestedStepDates(state); persist(); render();
+  if(n) toast('🗓️ <span class="p">'+n+' date'+(n===1?'':'s')+' cleared. The steps are still there.</span>');
+}
 function agendaPanel(){
   var items=A.agenda(state);
   var names={overdue:'Late',today:'Due today',week:'This week',later:'Later'};
   var exportBtn='<button class="btn small ghost right" onclick="event.preventDefault();exportICS()" title="Download an .ics file of quests with due dates for Apple/Google Calendar">'+svgIcon('calendar','sm')+' Export</button>';
   if(!items.length) return '<summary><h3>Deadlines'+exportBtn+'</h3>'+svgIcon('chevron-down','sm')+'</summary>'+emptyState('🗓️','Nothing scheduled','Give a quest a due date and it lines up here.');
   var out='<summary><h3>Deadlines <span class="cnt">'+items.length+'</span>'+exportBtn+'</h3>'+svgIcon('chevron-down','sm')+'</summary>', last='';
+  /* dates the app put on its own suggested steps before they became undated */
+  var auto=A.suggestedStepDates(state);
+  if(auto) out+='<div class="agclean"><span>'+auto+' of these dates were added by the app to suggested steps, not by you.</span>'+
+    '<button type="button" class="btn small" onclick="clearStepDates()">Clear them</button></div>';
   items.forEach(function(it){
     if(it.bucket!==last){ out+='<div class="logday">'+names[it.bucket]+'</div>'; last=it.bucket; }
     out+=agRow(it);
@@ -1270,12 +1416,12 @@ function renderHabits(){
     addForm('hg','New habit','<input id="hgTitle" placeholder="Read 20 pages…">'+
     '<div class="row"><select id="hgSkill" aria-label="Life area">'+skillOptions()+'</select>'+
     '<select id="hgTarget" style="max-width:130px" aria-label="How often"><option value="7">Every day</option><option value="6">6×/week</option><option value="5">5×/week</option><option value="4">4×/week</option><option value="3">3×/week</option><option value="2">2×/week</option><option value="1">1×/week</option></select>'+
-    '<button class="btn go" onclick="addHabit(\'good\')">Add</button></div>'+presetChips('good'),'Something you want to do a few times a week. Tick it each time you do it.')+'</div>'+
+    '<button class="btn go" onclick="addHabit(\'good\')">Add</button></div>'+presetChips('good'),'Something you want to do a few times a week.')+'</div>'+
     /* monsters: the full panel once HP and monsters are open, the locked
        teaser while a staged hero is still below level 3, nothing in Calm.
-       "Fight - bad habits" is read by a test. */
+       "Bad habits" is read by a test. */
     (sysOn('stakes')
-      ?'<div class="panel"><h3>Fight - bad habits <button class="btn small ghost right" onclick="openDefeatInfo()" title="What happens if a monster knocks you out?">💀 What if I lose?</button></h3>'+
+      ?'<div class="panel"><h3>Bad habits <button class="btn small ghost right" onclick="openDefeatInfo()" title="What happens if a monster knocks you out?">💀 What if I lose?</button></h3>'+
         (bad.map(monsterRow).join('')||emptyState('👾','No monsters named','The habits you are fighting. An honest slip costs HP.'))+
         addForm('hb','New monster','<input id="hbTitle" placeholder="Doomscrolling…">'+
         '<button class="btn wide slip" style="background:var(--panel)" onclick="addHabit(\'bad\')">Add monster</button>'+presetChips('bad'),'A bad habit you are fighting. Log a slip honestly and it costs HP.')+'</div>'
@@ -1304,19 +1450,59 @@ function focusMusicNote(){
     return '<div class="hint" style="margin-top:12px">Music can’t embed on local files - use the pop-out, which keeps playing while you focus:</div>'+
       '<button class="btn small" style="margin-top:6px" onclick="openMusicWin()">🎵 Pop-out player</button>';
   }
-  return '<div class="hint" style="margin-top:12px">🎧 '+esc((MUSIC[state.settings.music]||{}).name||'Music')+' is playing in the docked player (keeps going across tabs). <button class="btn small" onclick="openMusicWin()">Pop out</button></div>';
+  /* on the web the docked player says it all (its title, its own pop-out
+     button), so the timer carries no note about it */
+  return '';
 }
 /* Persistent docked music player: created once, only rebuilt when the track
    changes, and living OUTSIDE #view so navigating tabs never reloads it. */
+/* Brown noise made in the browser: 20 seconds of smoothed random noise,
+   looped. The last sample is bent back to the first so the loop has no
+   click. No video and no network, so it plays offline too. */
+var noiseCtx=null, noiseSrc=null;
+function noiseStart(){
+  if(noiseSrc) return;
+  var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
+  try{
+    noiseCtx=noiseCtx||new AC();
+    var rate=noiseCtx.sampleRate, len=rate*20, buf=noiseCtx.createBuffer(1,len,rate), d=buf.getChannelData(0), last=0, i;
+    for(i=0;i<len;i++){ last=(last+0.02*(Math.random()*2-1))/1.02; d[i]=last*3.5; }
+    var gap=d[len-1]-d[0];
+    for(i=0;i<len;i++) d[i]-=gap*i/(len-1);
+    noiseSrc=noiseCtx.createBufferSource(); noiseSrc.buffer=buf; noiseSrc.loop=true;
+    var g=noiseCtx.createGain(); g.gain.value=0.55; noiseSrc.connect(g); g.connect(noiseCtx.destination);
+    if(noiseCtx.state==='suspended') noiseCtx.resume();
+    noiseSrc.start();
+  }catch(e){ noiseSrc=null; }
+}
+function noiseStop(){ if(noiseSrc){ try{ noiseSrc.stop(); }catch(e){} noiseSrc=null; } }
+/* hiding the player (its x) lasts for the rest of that session */
+var musicHiddenFor=null;
 function syncMusicPlayer(){
-  var id=state&&state.activeFocus?musicId():null;
-  var want=!!(id && location.protocol!=='file:');
+  var f=state&&state.activeFocus, k=state&&state.settings.music;
+  var hidden=f && musicHiddenFor===f.startedAt;
+  var gen=f && !hidden && MUSIC[k] && MUSIC[k].gen;
+  if(gen) noiseStart(); else noiseStop();
+  var id=f && !hidden ? (gen ? 'gen-'+gen : musicId()) : null;
+  var want=!!(id && (gen || location.protocol!=='file:'));
   var host=document.getElementById('smlmusic');
   if(!want){ if(host) host.remove(); return; }
+  if(gen){
+    /* no video: a small bar with the sound's name and its x */
+    if(!host){ host=document.createElement('div'); host.id='smlmusic'; document.body.appendChild(host); }
+    if(host.getAttribute('data-id')!==id){
+      host.setAttribute('data-id',id); host.className='genonly';
+      host.innerHTML='<div class="mp-bar"><span class="mp-t">'+esc(MUSIC[k].name)+'</span>'+
+        '<button aria-label="Stop the sound" title="Stop" onclick="hideMusicPlayer()">✕</button></div>';
+    }
+    return;
+  }
   if(!host){ host=document.createElement('div'); host.id='smlmusic'; document.body.appendChild(host); }
   if(host.getAttribute('data-id')!==id){
-    host.setAttribute('data-id',id);
-    host.innerHTML='<div class="mp-bar" title="Drag to move"><span class="mp-t">🎧 '+esc((MUSIC[state.settings.music]||{}).name||'Music')+'</span>'+
+    host.setAttribute('data-id',id); host.className='';
+    /* each MUSIC name already starts with its own icon (🎧 Lofi...), so no
+       extra one here: two side by side read as a doubled headphone */
+    host.innerHTML='<div class="mp-bar" title="Drag to move"><span class="mp-t">'+esc((MUSIC[state.settings.music]||{}).name||'Music')+'</span>'+
       '<button aria-label="Pop out" title="Pop out to its own window" onclick="openMusicWin()">⧉</button>'+
       '<button aria-label="Hide music" title="Hide" onclick="hideMusicPlayer()">✕</button></div>'+
       '<iframe src="https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen title="study music"></iframe>';
@@ -1341,7 +1527,7 @@ function musicDragInit(host){
     e.preventDefault();
   });
 }
-function hideMusicPlayer(){ var h=document.getElementById('smlmusic'); if(h) h.remove(); }
+function hideMusicPlayer(){ var h=document.getElementById('smlmusic'); if(h) h.remove(); noiseStop(); if(state&&state.activeFocus) musicHiddenFor=state.activeFocus.startedAt; }
 function openMusicWin(){
   var id=musicId(); if(!id) return;
   window.open('https://www.youtube.com/watch?v='+id,'smlMusic','width=520,height=340,menubar=no,toolbar=no,location=no');
@@ -1353,12 +1539,95 @@ function ringSvg(pct,cls,size){
     '<circle cx="'+c+'" cy="'+c+'" r="'+r+'" fill="none" stroke="var(--line)" stroke-width="9"/>'+
     '<circle id="ringFg" data-r="'+r+'" cx="'+c+'" cy="'+c+'" r="'+r+'" fill="none" stroke="'+(cls==='brk'?'var(--orange)':'var(--xp)')+'" stroke-width="9" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+(C*(1-pct))+'" style="transition:stroke-dashoffset 1s linear"/></svg>';
 }
-function sessionStats(f){
-  var workedMin=Math.floor(A.focusWorkedMs(state)/60000);
-  var xp=Math.round(workedMin*1.2), coins=Math.round(workedMin*0.6);
-  return '<div class="sesh"><span>worked <b class="g" id="seshMin">'+workedMin+'</b> min</span>'+
-    '<span>banked so far <b id="seshPay">'+payTxt(xp,coins).replace('/',' / ')+'</b></span>'+
-    '<span>cycles <b>'+f.cycles+'</b></span></div>';
+/* ---------- the gold mine (focus reward, batch 7) ----------
+   Every 5 hours of focus digs one gold ingot (RPG.mine in core.js; the
+   drawings are PX.mine and PX.vault in art.js). The vein fills live while a
+   session runs, the ingot is banked when the session is collected, and the
+   vault shows them all, on the Focus screen and on Progress. Nothing is saved
+   for it: it reads lifetime focus, so it carries over days and devices. */
+/* the mine including the session still running (its worked minutes) */
+function mineNow(){
+  var f=state.activeFocus;
+  return RPG.mine(state, f?Math.floor(A.focusWorkedMs(state)/60000):0);
+}
+/* "1h 31m", "2h" (no "0m"), "45m" */
+function mineLeftTxt(m){ var h=Math.floor(m.left/60), mm=m.left%60; return h?(h+'h'+(mm?' '+mm+'m':'')):mm+'m'; }
+/* "1 gold bar", "7 gold bars". The screens say gold bar, not ingot or vein:
+   plainer words for a new player. The code keeps its own names (ingots). */
+function barsTxt(n){ return n+' gold bar'+(n===1?'':'s'); }
+/* the scene alone (the timer box and full focus both draw it) */
+function mineArt(m, still){
+  return window.PX&&PX.mine?PX.mine(m.pct, still, 'Gold mine: next gold bar '+Math.floor(m.pct*100)+' percent dug', m.pick&&m.pick.id):'';
+}
+/* the live scene on the running timer: the miner swings unless paused. The
+   share dug sits on the rock, top right (#minePct), with the mine sounds
+   switch beside it (#mineSnd); when the next gold bar comes is in the line
+   under the scene (focusMetaHtml). mineTick() updates them in place. */
+function minePctHtml(m){
+  return (window.PX&&PX.ingot?PX.ingot('mini'):'')+'<b>'+Math.floor(m.pct*100)+'%</b>';
+}
+function mineBoxHtml(m, still){
+  var art=mineArt(m, still);
+  return '<div class="minebox" id="mineBox"><div class="minestage">'+art+
+    '<div class="minehud">'+mineSndBtn()+'<span class="minepct" id="minePct" title="Next gold bar: share dug">'+minePctHtml(m)+'</span></div></div></div>';
+}
+/* The one quiet line under the scene: when the next gold bar comes (on the
+   work screen) and today's focus, against the daily goal when one is set.
+   It counts the session still running. On a break it adds the HP the break
+   gives back, where HP is in play. */
+function focusMetaInner(withMine){
+  var f=state.activeFocus, live=f?Math.floor(A.focusWorkedMs(state)/60000):0;
+  var g=RPG.focusGoal(state, live), parts=[];
+  if(withMine) parts.push('Next gold bar in <b class="au">'+mineLeftTxt(RPG.mine(state, live))+'</b>');
+  parts.push(g.met?'<span class="dgok">Goal met:</span> <b>'+fmtHmShort(g.today)+'</b> today'
+                  :'Today <b>'+fmtHmShort(g.today)+'</b>'+(g.on?' of '+fmtHmShort(g.goal):''));
+  if(f && f.phase==='break' && !f.awaitingBreak && sysOn('stakes')) parts.push('<b class="ok">+3 ❤️</b> when the break ends');
+  return parts.map(function(p){ return '<span>'+p+'</span>'; }).join('');
+}
+function focusMetaHtml(withMine){
+  return '<div class="fmeta" id="focusMeta" data-mine="'+(withMine?1:0)+'">'+focusMetaInner(withMine)+'</div>';
+}
+/* the vault drawing with its one line, for the setup screen and Progress */
+function vaultHtml(m){
+  var art=window.PX&&PX.vault?PX.vault(m.ingots, barsTxt(m.ingots)+' in your vault'):'';
+  var line=m.ingots
+    ?'<b>'+barsTxt(m.ingots)+'</b> in your vault · next in <b>'+mineLeftTxt(m)+'</b>'
+    :'Your first gold bar in <b>'+mineLeftTxt(m)+'</b> of focus';
+  return '<div class="vault">'+art+'<div class="vaultline">'+line+'</div>'+vaultGoalHtml(m)+'</div>';
+}
+/* What filling the vault is for: the pickaxe the miner swings now and the
+   next one, with how many gold bars are left to reach it (RPG.MINE_PICKS). */
+function vaultGoalHtml(m){
+  if(!m.pick) return '';
+  var dot='<span class="pickdot pk-'+m.pick.id+'" aria-hidden="true"></span>';
+  return '<div class="vaultgoal">'+dot+'<span>'+esc(m.pick.name)+'</span>'+
+    (m.next?'<span class="vgnext">Next: <b>'+esc(m.next.name)+'</b> in '+barsTxt(m.next.more)+'</span>'
+           :'<span class="vgnext">The best pickaxe there is</span>')+'</div>';
+}
+/* Progress: the vault and the vein, with the rule said once */
+function goldMinePanel(){
+  var m=RPG.mine(state);
+  return '<div class="panel minepanel"><h3>Gold mine</h3>'+
+    vaultHtml(m)+'<div class="hint">Every 5h of focus digs out one gold bar. Gold bars earn better pickaxes and titles.</div></div>';
+}
+/* The moment an ingot is banked (stopFocus). Queued, so a level-up paid by the
+   same session shows first and this follows when it closes. */
+function ingotScreen(before, after){
+  var chest=after.chests>before.chests;
+  var ingot=window.PX&&PX.ingot?'<span class="cer-ingot" aria-hidden="true">'+PX.ingot()+'</span>':'';
+  confetti(true);
+  ceremony({
+    badge:'<span class="cer-ring" aria-hidden="true"></span>'+ingot,
+    kicker:'GOLD MINE',
+    title:chest?'A chest of gold':'Gold bar mined',
+    sub:chest?'Ten gold bars, packed into chest number '+after.chests+'.':'Five hours of focus, dug out of the rock.',
+    rows:['<div class="cer-vault">'+(window.PX&&PX.vault?PX.vault(after.ingots):'')+'</div>',
+      cerRow('⏳','Your vault holds '+barsTxt(after.ingots),'The next one starts now')].concat(
+      /* a new pickaxe earned with this gold bar */
+      after.pick && before.pick && after.pick.id!==before.pick.id
+        ?[cerRow('⛏️','New: '+esc(after.pick.name),'Your miner swings it from now on')]
+        :(after.next?[cerRow('🎯','Next: '+esc(after.next.name),barsTxt(after.next.more)+' to go')]:[]))
+  });
 }
 /* The Focus button on a quest row. It cannot touch the form directly, because
    the form does not exist yet: go() re-renders the whole view. So it parks the
@@ -1385,72 +1654,215 @@ function renderFocus(){
     var phaseTotal=(f.phase==='work'?f.work:f.brk)*60000;
     var left=f.phaseEnd-refNow, pct=RPG.clamp(1-left/phaseTotal,0,1);
     if(f.awaitingBreak){
-      // work phase finished - wait for the user to start the break (the alarm already rang)
+      /* work phase finished - wait for the user to start the break (the alarm
+         already rang). The bell stands upright and centred and pulses; it used
+         to swing, and a still frame of the swing read as a crooked icon. */
       $('#view').innerHTML=head+'<div class="panel focusbox break">'+
-        '<div class="phase brk" style="color:var(--orange)">🔔 TIME FOR A BREAK</div>'+
-        '<div class="focusring brk" style="width:150px;height:150px"><div class="bellwrap">🔔</div></div>'+
-        '<div class="doing">Nice work. Take '+f.brk+' minutes - the break timer starts when you’re ready.</div>'+
-        sessionStats(f)+
-        '<div style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">'+
-        '<button class="btn wide go" style="max-width:260px" onclick="startBreakBtn()">▶ Start '+f.brk+'-min break</button></div>'+
-        '<div style="margin-top:8px;display:flex;gap:8px;justify-content:center">'+
-        '<button class="btn" onclick="skipToWork()">Skip break, keep working</button>'+
-        '<button class="btn buy" onclick="stopFocus()">⏹ Stop &amp; collect</button></div></div>';
+        '<div class="phase brk">TIME FOR A BREAK</div>'+
+        '<div class="bellbox" aria-hidden="true">🔔</div>'+
+        focusMetaHtml(false)+
+        '<div class="fbtns"><button class="btn go" aria-keyshortcuts="Space" title="Start the break (Space)" onclick="startBreakBtn()">▶ Start '+f.brk+'-min break</button>'+
+        '<button class="btn buy" onclick="stopFocus()">⏹ Stop &amp; collect</button></div>'+
+        '<div class="fextra"><button type="button" class="linkbtn" onclick="skipToWork()">Skip the break, keep working</button></div></div>';
     } else if(f.phase==='work'){
-      $('#view').innerHTML=head+'<div class="panel focusbox'+(paused?' paused':'')+'">'+
-        '<div class="phase work">'+(paused?'⏸ PAUSED':'🎯 WORK PHASE'+(f.brk>0?' · break in '+fmtTime(left):''))+'</div>'+
-        '<div class="focusring">'+ringSvg(pct,'work')+'<div class="time" id="countdown">'+fmtTime(left)+'</div></div>'+
-        (f.label?'<div class="doing">Fighting: <b>'+esc(f.label)+'</b></div>':'')+
-        sessionStats(f)+
-        '<div class="hint" style="margin-top:8px">'+(paused?'Timer paused - your worked time is safe. Resume when you’re back.':'Runs '+f.work+' min work'+(f.brk>0?' / '+f.brk+' min break':'')+'. You are paid for every worked minute.')+'</div>'+
+      /* The work screen, kept to what you need while you work. Top to bottom:
+         what you are on (Switch changes it), the time left, a thin bar for
+         the phase, the mine, one quiet line (next gold bar, today against
+         the daily goal), Pause and Stop & collect, then the view options as
+         plain links. The keys still work (Space, F, S, P, M, ?): they are in
+         each button's tooltip and under Shortcuts, not printed on the buttons.
+         #countdown and #phaseBar are what checkFocus() updates every second,
+         #focusMeta is what mineTick() updates every minute. */
+      $('#view').innerHTML=head+'<div class="panel focusbox work'+(paused?' paused':'')+'">'+
+        focusTaskLine(f, paused)+
+        '<div class="ftime" id="countdown">'+fmtTime(left)+'</div>'+
+        '<div class="bar phasebar" aria-hidden="true"><i id="phaseBar" style="width:'+(pct*100).toFixed(1)+'%"></i></div>'+
+        mineBoxHtml(mineNow(), paused)+
+        focusMetaHtml(true)+
         focusMusicNote()+
-        '<div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">'+
-        (paused?'<button class="btn wide go" style="max-width:220px" onclick="resumeFocusUI()">▶ Resume</button>'
-               :'<button class="btn" onclick="pauseFocusUI()">⏸ Pause</button>')+
-        '<button class="btn buy" onclick="stopFocus()">⏹ Stop &amp; collect</button></div></div>';
+        '<div class="fbtns">'+
+        (paused?'<button class="btn go" aria-keyshortcuts="Space" title="Resume (Space)" onclick="resumeFocusUI()">▶ Resume</button>'
+               :'<button class="btn" aria-keyshortcuts="Space" title="Pause (Space)" onclick="pauseFocusUI()">⏸ Pause</button>')+
+        '<button class="btn buy" onclick="stopFocus()">⏹ Stop &amp; collect</button></div>'+
+        '<div class="fextra">'+
+        (paused?'':'<button type="button" class="linkbtn zenbtn" aria-keyshortcuts="F" title="Only the mine and the time, full screen (F)" onclick="zenOpen()">Full focus</button>'+
+          (pipSupported()?'<button type="button" class="linkbtn pipbtn" aria-keyshortcuts="P" title="The time stays on top of your other windows (P)" onclick="pipOpen()">Floating timer</button>':''))+
+        '<button type="button" class="linkbtn kbonly" onclick="openFocusKeys()" title="Keyboard shortcuts (?)">Shortcuts</button></div></div>';
+      /* get the floating timer's video ready now, so its button works on the
+         first tap; and pick up a bat or visitor already on their way */
+      setTimeout(pipPrepare,0);
+      if(!paused) mineLifeResume();
     } else {
-      $('#view').innerHTML=head+'<div class="panel focusbox break'+(paused?' paused':'')+'">'+
-        '<div class="phase brk">'+(paused?'⏸ PAUSED':'🏕 BREAK - REST AT THE CAMPFIRE')+'</div>'+
-        '<div class="campfire"><span class="tent">⛺</span><span class="fire">🔥</span><span class="moon">🌙</span>'+
-        '<span class="z">💤</span><span class="z z2">💤</span><span class="sp">✨</span><span class="sp sp2">✨</span><span class="sp sp3">✨</span></div>'+
-        '<div class="focusring brk" style="width:130px;height:130px">'+ringSvg(pct,'brk',130)+'<div class="time" id="countdown" style="font-size:20px">'+fmtTime(left)+'</div></div>'+
-        '<div class="doing">Stretch. Water. Look out the window. <b style="color:var(--good)">+3 ❤️</b> when the break ends.</div>'+
-        sessionStats(f)+focusMusicNote()+
-        '<div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">'+
-        (paused?'<button class="btn go" onclick="resumeFocusUI()">▶ Resume</button>':'<button class="btn" onclick="pauseFocusUI()">⏸ Pause</button>')+
+      /* the break: same layout as the work screen, with the miner resting
+         by a campfire (PX.camp) where the mine was */
+      $('#view').innerHTML=head+'<div class="panel focusbox break rest'+(paused?' paused':'')+'">'+
+        '<div class="ftask">'+(paused?'<span class="fpz">Paused</span>':'')+'<span class="ftn">Break</span></div>'+
+        '<div class="ftime" id="countdown">'+fmtTime(left)+'</div>'+
+        '<div class="bar phasebar" aria-hidden="true"><i id="phaseBar" style="width:'+(pct*100).toFixed(1)+'%"></i></div>'+
+        '<div class="minebox campbox">'+(window.PX&&PX.camp?PX.camp(paused):'')+'</div>'+
+        focusMetaHtml(false)+focusMusicNote()+
+        '<div class="fbtns">'+
+        (paused?'<button class="btn go" aria-keyshortcuts="Space" title="Resume (Space)" onclick="resumeFocusUI()">▶ Resume</button>':'<button class="btn" aria-keyshortcuts="Space" title="Pause (Space)" onclick="pauseFocusUI()">⏸ Pause</button>')+
         '<button class="btn" onclick="skipBreak()">⏭ Skip break</button>'+
         '<button class="btn buy" onclick="stopFocus()">⏹ Stop &amp; collect</button></div></div>';
     }
   } else {
     var modes=[[25,5,'25 / 5'],[50,10,'50 / 10'],[90,15,'90 / 15'],[50,0,'No breaks']];
-    $('#view').innerHTML=head+'<div class="panel focusbox">'+
-      '<h3 style="justify-content:center">⏳ Focus timer: get paid for deep work</h3>'+
-      /* three steps in the order the controls below appear */
-      '<ol class="focussteps">'+
-        '<li><b>Pick a rhythm.</b> 25 / 5 is 25 minutes of work, then a 5 minute break, on repeat until you stop.</li>'+
-        '<li><b>Say what you are working on.</b> Link a quest or a life area and the XP goes there.</li>'+
-        '<li><b>Start, and stop when you are done.</b> Every minute pays 1.2 XP'+(sysOn('rewards')?' and 0.6 💰':'')+'. Nothing is paid under 5 minutes.'+(sysOn('stakes')?' Breaks heal +3 ❤️.':'')+'</li>'+
-      '</ol>'+
+    /* No how-to list: the rhythm chips, the two chip rows and the Start label
+       say what they do. The 5-minute minimum is told by the toast when a
+       session stops short. */
+    $('#view').innerHTML=head+'<div class="panel focusbox setup">'+
+      /* the title, with today's focus against the daily goal on its right */
+      '<div class="fsetup-top"><h3 class="fsetup-h">Focus session</h3>'+dayGoalHtml()+'</div>'+
+      focusDoneCard()+
+      /* each rhythm: the work time big, the break small under it. The Start
+         button spells the chosen one out in full. */
       '<div class="durchips">'+modes.map(function(m){
         var on=!focusMode.custom&&focusMode.work===m[0]&&focusMode.brk===m[1];
-        return '<button class="'+(on?'on':'')+'" onclick="focusMode={work:'+m[0]+',brk:'+m[1]+',custom:false};render()">'+m[2]+'</button>';}).join('')+
-        '<button class="'+(focusMode.custom?'on':'')+'" onclick="focusMode={work:focusMode.work,brk:focusMode.brk,custom:true};render()">⚙ Custom</button>'+
+        return '<button class="'+(on?'on':'')+'" aria-pressed="'+on+'" aria-label="'+m[0]+' minutes of work, '+(m[1]?m[1]+' minute break':'no breaks')+'" onclick="focusMode={work:'+m[0]+',brk:'+m[1]+',custom:false};render()"><b>'+m[0]+' min</b><small>'+(m[1]?'+'+m[1]+' break':'no break')+'</small></button>';}).join('')+
+        '<button class="'+(focusMode.custom?'on':'')+'" aria-pressed="'+!!focusMode.custom+'" onclick="focusMode={work:focusMode.work,brk:focusMode.brk,custom:true};render()"><b>Custom</b><small>your times</small></button>'+
       '</div>'+
-      '<div class="form" style="max-width:460px;margin:0 auto;border:none;padding-top:0">'+
-      '<input id="fLabel" placeholder="What are you working on? (e.g. Essay draft)" value="'+esc(focusDraft.label)+'" oninput="focusDraft.label=this.value">'+
-      '<div class="row"><select id="fSkill" onchange="focusDraft.skill=this.value">'+skillOptions(focusDraft.skill)+'</select>'+
-      focusTaskSelect()+
-      '</div>'+
+      '<div class="form fform">'+
       (focusMode.custom?'<div class="row"><label style="font-size:12px;color:var(--muted)">Work<input id="fWork" type="number" min="5" max="180" value="'+focusMode.work+'" placeholder="work min" style="max-width:90px" oninput="focusMode.work=Number(this.value)||focusMode.work"></label>'+
         '<label style="font-size:12px;color:var(--muted)">Break<input id="fBrk" type="number" min="0" max="60" value="'+focusMode.brk+'" placeholder="break" style="max-width:80px" oninput="focusMode.brk=this.value===\'\'?focusMode.brk:(Number(this.value)||0)"></label></div>':'')+
-      '<div class="flabel" style="text-align:left">Study music / background</div>'+
-      '<div class="row"><select id="fMusic" onchange="state.settings.music=this.value;persist();render()">'+
-      Object.keys(MUSIC).map(function(k){return '<option value="'+k+'"'+(state.settings.music===k?' selected':'')+'>'+MUSIC[k].name+'</option>';}).join('')+
-      '</select></div>'+
-      (state.settings.music==='custom'?'<input id="fUrl" placeholder="Paste a YouTube URL (lofi, Zelda & Chill, Minecraft ambience…)" value="'+esc(state.settings.musicUrl)+'" onchange="state.settings.musicUrl=this.value;persist()">':'')+
-      '<button class="btn wide go" onclick="startFocus()">▶ START - '+focusMode.work+' min work'+(focusMode.brk?' / '+focusMode.brk+' min break':' · no breaks')+', loops until stopped</button></div>'+
-      '<div class="payline" style="margin-top:14px">Lifetime focus: <b>'+Math.floor(state.counters.focusMin/60)+'h '+(state.counters.focusMin%60)+'m</b></div></div>';
+      '<input id="fLabel" placeholder="What are you working on? (e.g. Essay draft)" value="'+esc(focusDraft.label)+'" oninput="focusDraft.label=this.value">'+
+      focusSkillChips()+
+      focusProjectChips()+
+      '<div class="hint fproj" id="fProj" aria-live="polite">'+focusProjText(focusDraft.goal)+'</div>'+
+      musicPickerHtml()+
+      '<div class="fstartbar"><button class="btn wide go fstart" aria-keyshortcuts="Enter" title="Start (Enter)" onclick="startFocus()">▶ Start '+focusMode.work+' min focus</button></div></div>'+
+      /* the vault replaces the old "Lifetime focus" line: it is the same
+         number, turned into gold (the hours are in its tooltip) */
+      '<div class="payline vaultwrap" title="Lifetime focus: '+fmtHm(state.counters.focusMin)+'">'+vaultHtml(RPG.mine(state))+'</div></div>';
   }
+}
+/* ---------- the music picker ----------
+   On the Focus screen it is one row: the current choice and Change. Change
+   opens a sheet with every choice as a tile, in three groups (Music, Sounds,
+   Other), so the screen never grows and Start stays in reach. A pick closes
+   the sheet. The MUSIC list (top of the file) is the only place to add one. */
+function musicPickerHtml(){
+  var k=MUSIC[state.settings.music]?state.settings.music:'none', cur=MUSIC[k];
+  var url=k==='custom'?'<input id="fUrl" placeholder="Paste a YouTube link" value="'+esc(state.settings.musicUrl)+'" onchange="state.settings.musicUrl=this.value;persist()">':'';
+  return '<button type="button" class="mcur" aria-haspopup="dialog" onclick="openMusicSheet()">'+
+    '<span class="mlab">Music</span><span class="mi" aria-hidden="true">'+cur.icon+'</span><span class="mn">'+esc(cur.label)+'</span><span class="mchg">Change</span></button>'+url;
+}
+function openMusicSheet(){
+  var k=MUSIC[state.settings.music]?state.settings.music:'none';
+  var groups=[['music','Music'],['sounds','Sounds'],['other','Other']];
+  var m=$('#modal'); m.className='modal show';
+  m.innerHTML='<div class="box musicsheet"><h2>Music while you work</h2>'+groups.map(function(g){
+    return '<div class="mgl">'+g[1]+'</div><div class="mtiles" role="radiogroup" aria-label="'+g[1]+'">'+
+      Object.keys(MUSIC).filter(function(id){ return MUSIC[id].group===g[0]; }).map(function(id){
+        var on=id===k;
+        return '<button type="button" role="radio" aria-checked="'+on+'" class="mtile'+(on?' on':'')+'" onclick="pickMusic(\''+id+'\')">'+
+          '<span class="mi" aria-hidden="true">'+MUSIC[id].icon+'</span><span class="mn">'+esc(MUSIC[id].label)+'</span></button>';
+      }).join('')+'</div>';
+  }).join('')+'<div class="setrow" style="margin-top:14px"><button class="btn" onclick="closeModal()">Close</button></div></div>';
+}
+function pickMusic(k){ if(!MUSIC[k]) return; state.settings.music=k; persist(); closeModal(); render(); }
+/* ---------- what the session is for: chips, not drop-downs ----------
+   Life areas are one tap each (a second tap clears): there are at most
+   MAX_SKILLS of them, so the row stays bounded. Projects and quests can run
+   into dozens, so only FOCUS_CHIPS of them show as chips: the one already
+   picked, then the projects with focus this month, then open main quests,
+   then folders. "More" opens the full list (focusTaskSelect) under the row.
+   Every chip writes focusDraft, and startFocus() reads focusDraft, so the
+   chips and the list can never disagree. Ids go into onclick strings, which
+   is safe because migrate keeps every id to [A-Za-z0-9_-] (fixIds). */
+var FOCUS_CHIPS=4, focusMoreOpen=false;
+function focusPick(kind,v){
+  focusDraft[kind]=focusDraft[kind]===v?'':v;
+  if(kind==='goal') focusAutoSkill();
+  focusChipsRefresh();
+}
+/* a step chip: pick it, or (tapped again) go back to its main quest */
+function focusPickStep(v){ focusDraft.goal=v; focusAutoSkill(); focusChipsRefresh(); }
+/* picking a quest also picks its life area, when none is chosen yet, so its
+   XP lands where the quest already says it belongs */
+function focusAutoSkill(){
+  if(!focusDraft.goal || focusDraft.skill) return;
+  var q=focusDraft.goal.slice(0,2)==='q:'?state.quests.find(function(x){return x.id===focusDraft.goal.slice(2);}):null;
+  if(q && q.skillId && state.skills.some(function(sk){return sk.id===q.skillId;})) focusDraft.skill=q.skillId;
+}
+/* the main quest a choice belongs to: 'g:X' itself, or a step of X */
+function focusGoalOf(v){
+  v=String(v||'');
+  if(v.slice(0,2)==='g:') return v.slice(2);
+  if(v.slice(0,2)==='q:'){ var q=state.quests.find(function(x){return x.id===v.slice(2);}); return q&&q.main?q.main:''; }
+  return '';
+}
+/* the chips live on the setup screen or in the Switch task sheet: redraw
+   whichever is showing */
+function focusChipsRefresh(){ if(document.querySelector('#modal.show .switchsheet')) drawSwitchSheet(); else render(); }
+function focusSkillChips(){
+  if(!state.skills.length) return '';
+  return '<div class="flabel">Life area</div><div class="fchips" role="group" aria-label="Life area">'+
+    state.skills.map(function(s){
+      var on=focusDraft.skill===s.id;
+      return '<button type="button" class="fchip'+(on?' on':'')+'" aria-pressed="'+on+'" onclick="focusPick(\'skill\',\''+s.id+'\')">'+esc(s.icon)+' '+esc(s.name)+'</button>';
+    }).join('')+'</div>';
+}
+/* the label of a 'g:'/'q:'/'f:' choice, '' when it is gone or finished */
+function focusLinkLabel(v){
+  v=String(v||''); var k=v.slice(0,2), id=v.slice(2), x;
+  if(k==='g:'){ x=state.goals.find(function(g){return g.id===id && !g.doneOn;}); return x?'🏆 '+x.title:''; }
+  if(k==='f:'){ x=(state.folders||[]).find(function(f){return f.id===id;}); return x?'📁 '+x.name:''; }
+  if(k==='q:'){ x=state.quests.find(function(q){return q.id===id && (q.recurring || !q.doneOn);}); return x?(x.main?'↳ ':x.recurring?'🔁 ':'📌 ')+x.title:''; }
+  return '';
+}
+/* how many choices the full list holds (same filters as focusTaskSelect) */
+function focusLinkCount(){
+  var t=RPG.todayKey(), n=(state.folders||[]).length;
+  state.goals.forEach(function(g){ if(!g.doneOn) n++; });
+  state.quests.forEach(function(q){
+    if(q.doneOn && !q.recurring) return;
+    if(q.main){ if(state.goals.some(function(g){return g.id===q.main && !g.doneOn;})) n++; }
+    else if(!q.recurring) n++;
+    else if(q.doneOn!==t && RPG.questActiveOn(q,new Date())) n++;
+  });
+  return n;
+}
+function focusChipLinks(){
+  var seen={}, out=[];
+  function add(v){ if(!v||seen[v]||!focusLinkLabel(v)) return; seen[v]=1; out.push(v); }
+  /* a picked step shows as its main quest here, with the step in the row under it */
+  var g=focusGoalOf(focusDraft.goal);
+  add(g?'g:'+g:focusDraft.goal);
+  projFocus().list.forEach(function(r){ add((r.kind==='folder'?'f:':'g:')+r.id); });
+  state.goals.forEach(function(g){ add('g:'+g.id); });
+  (state.folders||[]).forEach(function(f){ add('f:'+f.id); });
+  /* spare slots go to open side quests, then today's dailies */
+  state.quests.forEach(function(q){ if(!q.recurring && !q.main && !q.doneOn) add('q:'+q.id); });
+  state.quests.forEach(function(q){ if(q.recurring && q.doneOn!==RPG.todayKey() && RPG.questActiveOn(q,new Date())) add('q:'+q.id); });
+  return out.slice(0,FOCUS_CHIPS);
+}
+/* With a main quest picked, its open steps (five at most) as small chips:
+   pick the one you are on and the minutes count for that step as well as
+   for the main quest. Tapping the step again goes back to the main quest. */
+function focusStepChips(){
+  var g=focusGoalOf(focusDraft.goal); if(!g) return '';
+  var steps=state.quests.filter(function(q){ return q.main===g && !q.doneOn; }).slice(0,5);
+  if(!steps.length) return '';
+  return '<div class="fsteps" role="group" aria-label="Step"><span class="fsl">Step</span>'+steps.map(function(q){
+    var on=focusDraft.goal==='q:'+q.id;
+    return '<button type="button" class="fchip step'+(on?' on':'')+'" aria-pressed="'+on+'" onclick="focusPickStep(\''+(on?'g:'+g:'q:'+q.id)+'\')">'+esc(q.title)+'</button>';
+  }).join('')+'</div>';
+}
+function focusProjectChips(){
+  var all=focusLinkCount(); if(!all) return '';
+  var links=focusChipLinks(), more=all>links.length;
+  return '<div class="flabel">Project or quest <span class="opt">optional</span></div>'+
+    '<div class="fchips" role="group" aria-label="Project or quest">'+
+    links.map(function(v){
+      var on=focusDraft.goal===v || (v.slice(0,2)==='g:' && focusGoalOf(focusDraft.goal)===v.slice(2));
+      return '<button type="button" class="fchip proj'+(on?' on':'')+'" aria-pressed="'+on+'" onclick="focusPick(\'goal\',\''+v+'\')">'+esc(focusLinkLabel(v))+'</button>';
+    }).join('')+
+    (more?'<button type="button" class="fchip more" aria-expanded="'+focusMoreOpen+'" onclick="focusMoreOpen=!focusMoreOpen;focusChipsRefresh()">'+(focusMoreOpen?'Less':'More ('+(all-links.length)+')')+'</button>':'')+
+    '</div>'+focusStepChips()+
+    /* the full list stays in the page (hidden until More), so a preselected
+       quest from a row's "Focus on it" is always findable */
+    '<div class="fmore"'+(focusMoreOpen?'':' hidden')+'>'+focusTaskSelect()+'</div>';
 }
 /* one select covering main AND side quests ('g:'/'q:' prefixed) - linking is
    always optional, you can just work on whatever. Today's dailies are listed
@@ -1463,37 +1875,218 @@ function focusTaskSelect(){
   var goals=state.goals.filter(function(g){return !g.doneOn;});
   var sides=state.quests.filter(function(q){return !q.recurring && !q.doneOn && !q.main;});
   var dailies=state.quests.filter(function(q){return q.recurring && q.doneOn!==RPG.todayKey() && RPG.questActiveOn(q,new Date());});
-  if(!goals.length && !sides.length && !dailies.length) return '';
-  return '<select id="fTask" title="Bank this deep work on a quest (optional)" onchange="focusDraft.goal=this.value">'+
-    '<option value="">- link a quest (optional) -</option>'+
+  var folders=state.folders||[];
+  if(!goals.length && !sides.length && !dailies.length && !folders.length) return '';
+  /* picking here re-renders, so the choice also shows up as the first chip */
+  return '<select id="fTask" title="Count this session for a project or quest (optional)" aria-label="Project or quest" onchange="focusDraft.goal=this.value;focusChipsRefresh()">'+
+    '<option value="">- project or quest (optional) -</option>'+
+    /* each main quest, then its open steps under it: "Focus on it" on a
+       step preselects that step, so it has to be in the list */
     (goals.length?'<optgroup label="🏆 Main quests">'+goals.map(function(g){
-      return '<option value="g:'+g.id+'"'+(focusDraft.goal==='g:'+g.id?' selected':'')+'>🏆 '+esc(g.title)+'</option>';}).join('')+'</optgroup>':'')+
+      return '<option value="g:'+g.id+'"'+(focusDraft.goal==='g:'+g.id?' selected':'')+'>🏆 '+esc(g.title)+'</option>'+
+        state.quests.filter(function(q){ return q.main===g.id && !q.doneOn; }).map(function(q){
+          return '<option value="q:'+q.id+'"'+(focusDraft.goal==='q:'+q.id?' selected':'')+'>   ↳ '+esc(q.title)+'</option>'; }).join('');
+      }).join('')+'</optgroup>':'')+
     (sides.length?'<optgroup label="📌 Side quests">'+sides.map(function(q){
       return '<option value="q:'+q.id+'"'+(focusDraft.goal==='q:'+q.id?' selected':'')+'>📌 '+esc(q.title)+'</option>';}).join('')+'</optgroup>':'')+
     (dailies.length?'<optgroup label="🔁 Dailies">'+dailies.map(function(q){
       return '<option value="q:'+q.id+'"'+(focusDraft.goal==='q:'+q.id?' selected':'')+'>🔁 '+esc(q.title)+'</option>';}).join('')+'</optgroup>':'')+
+    (folders.length?'<optgroup label="📁 Folders">'+folders.map(function(f){
+      return '<option value="f:'+f.id+'"'+(focusDraft.goal==='f:'+f.id?' selected':'')+'>📁 '+esc(f.name)+'</option>';}).join('')+'</optgroup>':'')+
     '</select>';
+}
+/* Which project a focus choice counts for: a main quest directly, a step's
+   main quest, else the folder (of the quest, or picked directly). The same
+   rule stopFocus applies in core.js. */
+function focusProjectOf(link){
+  var id=String(link||'').slice(2), k=String(link||'').slice(0,2);
+  if(k==='g:'){ var g=state.goals.find(function(x){return x.id===id;}); return g?{kind:'goal',id:g.id,name:g.title}:null; }
+  if(k==='f:'){ var f=(state.folders||[]).find(function(x){return x.id===id;}); return f?{kind:'folder',id:f.id,name:f.name}:null; }
+  if(k==='q:'){
+    var q=state.quests.find(function(x){return x.id===id;}); if(!q) return null;
+    if(q.main) return focusProjectOf('g:'+q.main);
+    if(q.folder) return focusProjectOf('f:'+q.folder);
+  }
+  return null;
+}
+/* the line under the picker: how much focus this project has had */
+function focusProjText(link){
+  var p=focusProjectOf(link);
+  if(!p){
+    /* a quest that is in no project still says where its time goes */
+    var q=String(link||'').slice(0,2)==='q:'?state.quests.find(function(x){return x.id===String(link).slice(2);}):null;
+    return q?'📌 <b>'+esc(q.title)+'</b>: '+((q.focusMin||0)>0?fmtHm(q.focusMin)+' focused so far':'its first focus session'):'';
+  }
+  var line=projFocusLine(p.kind,p.id);
+  return (p.kind==='folder'?'📁 ':'🏆 ')+'<b>'+esc(p.name)+'</b>: '+(line||'no focus yet this month');
+}
+function focusProjHint(){ var el=$('#fProj'); if(el) el.innerHTML=focusProjText(focusDraft.goal); }
+/* ---------- the daily focus goal (Focus screen) ----------
+   On the setup screen, one small button on the title's right: today's focus
+   against the goal (RPG.focusGoal) with a thin bar under it. It opens the
+   choices (RPG.FOCUS_GOALS), where the streak of days in a row is shown.
+   The running timer says the same in its quiet line (focusMetaInner) and
+   mineTick says so the moment the goal is reached. Collecting the session
+   that reaches it brings the "Goal reached" moment (dayGoalScreen). */
+function fmtHmShort(min){ var h=Math.floor(min/60), m=Math.round(min%60); return h?h+'h'+(m?' '+m+'m':''):m+'m'; }
+function dayGoalHtml(){
+  var g=RPG.focusGoal(state, 0);
+  if(!g.on) return '<button type="button" class="dgbtn off" onclick="openGoalSheet()">Set a daily goal</button>';
+  return '<button type="button" class="dgbtn'+(g.met?' met':'')+'" id="dayGoal" onclick="openGoalSheet()" title="Daily focus goal. Tap to change it">'+
+    '<span class="dgt"><b>'+fmtHmShort(g.today)+'</b> / '+fmtHmShort(g.goal)+' today</span>'+
+    '<span class="dgbar" aria-hidden="true"><i style="width:'+Math.round(g.pct*100)+'%"></i></span></button>';
+}
+function openGoalSheet(){
+  var cur=state.settings.focusGoal||0, m=$('#modal'); m.className='modal show';
+  var g=RPG.focusGoal(state, 0);
+  m.innerHTML='<div class="box goalsheet"><h2>Daily focus goal</h2>'+
+    '<div class="hint">Reach it on days in a row to build a streak.</div>'+
+    (g.on && (g.streak || g.best)?'<div class="dgstreak">Streak <b>'+g.streak+' day'+(g.streak===1?'':'s')+'</b> · best '+g.best+'</div>':'')+
+    '<div class="fchips" role="radiogroup" aria-label="Daily focus goal">'+RPG.FOCUS_GOALS.map(function(v){
+      var on=v===cur;
+      return '<button type="button" role="radio" aria-checked="'+on+'" class="fchip'+(on?' on':'')+'" onclick="pickFocusGoal('+v+')">'+(v?fmtHmShort(v):'Off')+'</button>';
+    }).join('')+'</div>'+
+    '<div class="setrow" style="margin-top:14px"><button class="btn" onclick="closeModal()">Close</button></div></div>';
+}
+function pickFocusGoal(v){ A.setFocusGoal(state,v); persist(); closeModal(); render(); }
+/* the moment a collected session reaches the goal (queued like the others) */
+function dayGoalScreen(dg){
+  SND.chest(); confetti();
+  ceremony({
+    badge:'<span class="cer-flame" aria-hidden="true">🔥</span><span class="cer-num">'+dg.streak+'</span>',
+    kicker:'DAILY FOCUS GOAL',
+    title:'Goal reached',
+    sub:fmtHmShort(dg.goal)+' of focus today.',
+    rows:[cerRow('🔥', dg.streak+' day'+(dg.streak===1?'':'s')+' in a row', dg.streak>1?'Keep it alive tomorrow':'Reach it again tomorrow to start a streak')]
+  });
+}
+/* the running session reaching the goal mid-way: said once a day. The day
+   it was said is kept in this browser, so a reload does not say it again
+   (a convenience only: if storage is blocked it may repeat, nothing else). */
+var dayGoalToldOn=(function(){ try{ return localStorage.getItem('sml.dayGoalTold'); }catch(e){ return null; } })();
+function dayGoalTick(){
+  var g=RPG.focusGoal(state, Math.floor(A.focusWorkedMs(state)/60000)), today=RPG.todayKey();
+  if(g.on && g.met && state.counters.focusGoalDay!==today && dayGoalToldOn!==today){
+    dayGoalToldOn=today; SND.chest();
+    try{ localStorage.setItem('sml.dayGoalTold', today); }catch(e){}
+    toast('<span class="c">Daily focus goal reached. Collect the session to count it</span>');
+  }
+}
+/* ---------- "Done with it?" ----------
+   A session linked to a quest (a side quest, a step or a daily) ends with one
+   question at the top of the Focus screen: did you finish it? Mark it done
+   clears the quest right there with its usual XP and coins (doQuest), so
+   there is no trip to the Quests tab. The Switch task sheet asks the same as
+   a tick box. Main quests and folders are not asked: a main quest is done
+   when its steps are, and a folder never is. focusDoneAsk holds the quest id
+   until it is answered; it is not saved. */
+var focusDoneAsk=null, switchDoneChecked=false;
+/* the quest if it is still open: not done, or for a daily not done today */
+function focusOpenQuest(id){
+  var q=state.quests.find(function(x){ return x.id===id; }); if(!q) return null;
+  return (q.recurring ? q.doneOn===RPG.todayKey() : !!q.doneOn) ? null : q;
+}
+function focusDoneCard(){
+  var q=focusDoneAsk&&focusOpenQuest(focusDoneAsk);
+  if(!q){ focusDoneAsk=null; return ''; }
+  return '<div class="doneask" role="group" aria-label="Done with it?"><span class="dq">Done with <b>'+esc(q.title)+'</b>?</span>'+
+    '<span class="da"><button class="btn go small" onclick="focusDoneYes()">✓ Mark it done</button>'+
+    '<button class="btn ghost small" onclick="focusDoneNo()">Not yet</button></span></div>';
+}
+function focusDoneYes(){ var id=focusDoneAsk; focusDoneAsk=null; if(id && focusOpenQuest(id)) doQuest(id); else render(); }
+function focusDoneNo(){ focusDoneAsk=null; render(); }
+/* ---------- switching task mid-session ----------
+   "Switch task" under the timer opens a sheet with the same chips as the
+   setup screen. Switching collects the minutes so far for the old task (as
+   Stop & collect would) and keeps the same timer running for the new one
+   (A.switchFocus in core.js). focusDraft holds the sheet's choices while it
+   is open; it starts from what the session is for now. */
+function focusLinkOf(f){ return f.goalId?'g:'+f.goalId:f.questId?'q:'+f.questId:f.folderId?'f:'+f.folderId:''; }
+/* The top line of the running timer: what you are on (the session's label,
+   else its project or quest, else just "Focus") and Switch beside it.
+   Paused says so in front. */
+function focusTaskLine(f, paused){
+  var name=f.label||focusLinkLabel(focusLinkOf(f));
+  return '<div class="ftask">'+(paused?'<span class="fpz">Paused</span>':'')+
+    '<span class="ftn">'+(name?esc(name):'Focus')+'</span>'+
+    '<button type="button" class="linkbtn swbtn" aria-keyshortcuts="S" title="Switch task (S)" onclick="openSwitchTask()">Switch</button></div>';
+}
+function openSwitchTask(){
+  var f=state.activeFocus; if(!f) return;
+  focusDraft={label:f.label||'', skill:f.skillId||'', goal:focusLinkOf(f)}; focusMoreOpen=false; switchDoneChecked=false;
+  drawSwitchSheet();
+}
+function drawSwitchSheet(){
+  var f=state.activeFocus; if(!f) return;
+  var m=$('#modal'); m.className='modal show';
+  var mins=Math.floor(A.focusWorkedMs(state)/60000);
+  var cur=f.questId?focusOpenQuest(f.questId):null;
+  m.innerHTML='<div class="box switchsheet"><h2>Switch task</h2>'+
+    '<div class="hint">'+(mins>=5?'The '+mins+' min so far are collected for the current task. ':'')+'The timer keeps running.</div>'+
+    /* finished the current quest? tick it and it is cleared as you switch */
+    (cur?'<label class="swdone"><input type="checkbox" id="swDone"'+(switchDoneChecked?' checked':'')+' onchange="switchDoneChecked=this.checked"> I finished <b>'+esc(cur.title)+'</b></label>':'')+
+    '<input id="swLabel" placeholder="What are you working on now?" value="'+esc(focusDraft.label)+'" oninput="focusDraft.label=this.value">'+
+    focusSkillChips()+focusProjectChips()+
+    '<div class="setrow" style="margin-top:14px"><button class="btn go" onclick="doSwitchTask()">Switch</button>'+
+    '<button class="btn" onclick="closeSwitchTask()">Cancel</button></div></div>';
+}
+function closeSwitchTask(){ focusDraft={label:'',skill:'',goal:''}; focusMoreOpen=false; closeModal(); }
+function doSwitchTask(){
+  if(!state.activeFocus) return closeSwitchTask();
+  var link=focusLinkLabel(focusDraft.goal)?focusDraft.goal:'';
+  var skill=state.skills.some(function(s){return s.id===focusDraft.skill;})?focusDraft.skill:null;
+  var label=(($('#swLabel')||{}).value||focusDraft.label||'').trim();
+  var mineBefore=RPG.mine(state);
+  var was=state.activeFocus.questId, finished=switchDoneChecked && was && focusOpenQuest(was) ? was : null;
+  var r=A.switchFocus(state,{skillId:skill, label:label,
+    goalId:link.slice(0,2)==='g:'?link.slice(2):null,
+    questId:link.slice(0,2)==='q:'?link.slice(2):null,
+    folderId:link.slice(0,2)==='f:'?link.slice(2):null});
+  closeSwitchTask(); persist(); render(); mineSeen=null;
+  var now=label||focusLinkLabel(link)||'a new task';
+  if(r && r.collected){
+    fx(r.collected);
+    toast('⏳ <span class="p">'+r.collected.minutes+' min collected. Now: '+esc(now)+'</span>');
+    var mineAfter=RPG.mine(state);
+    if(mineAfter.ingots>mineBefore.ingots){ cerQueue.push(function(){ ingotScreen(mineBefore, mineAfter); }); cerPump(); }
+    if(r.collected.dayGoal){ var dg=r.collected.dayGoal; cerQueue.push(function(){ dayGoalScreen(dg); }); cerPump(); }
+    afterAction();
+  } else toast('🎯 <span class="p">Now working on: '+esc(now)+'</span>');
+  if(finished) doQuest(finished);   // the quest just finished, cleared with its usual pay
 }
 function startFocus(){
   var wEl=$('#fWork'), bEl=$('#fBrk');
   var w=wEl?(Number(wEl.value)||focusMode.work):focusMode.work;
   var b=bEl?(bEl.value===''?focusMode.brk:Number(bEl.value)):focusMode.brk;
-  var link=($('#fTask')||{}).value||'';
-  A.startFocus(state,{work:w,brk:b,skillId:$('#fSkill').value||null,
+  /* the chips write focusDraft; a choice that has since been finished or
+     deleted (focusLinkLabel '') counts for nothing rather than a dead id */
+  var link=focusLinkLabel(focusDraft.goal)?focusDraft.goal:'';
+  var skill=state.skills.some(function(s){return s.id===focusDraft.skill;})?focusDraft.skill:null;
+  A.startFocus(state,{work:w,brk:b,skillId:skill,
     goalId:link.slice(0,2)==='g:'?link.slice(2):null,
     questId:link.slice(0,2)==='q:'?link.slice(2):null,
-    label:$('#fLabel').value});
-  focusDraft={label:'',skill:'',goal:''};
+    folderId:link.slice(0,2)==='f:'?link.slice(2):null,
+    label:($('#fLabel')||{}).value||focusDraft.label});
+  focusDraft={label:'',skill:'',goal:''}; focusMoreOpen=false;
   persist(); render();
 }
 function stopFocus(){
-  var r=A.stopFocus(state); persist(); render(); updateDocTitle();
+  var mineBefore=RPG.mine(state);   // read before the session is banked
+  var qid=state.activeFocus&&state.activeFocus.questId;
+  zenClose(); pipTeardown();
+  var r=A.stopFocus(state);
+  focusDoneAsk=qid && focusOpenQuest(qid) ? qid : null;   // the Focus screen asks "Done with it?"
+  persist(); render(); updateDocTitle();
+  mineSeen=null;
   if(!r) return;
   if(r.tooShort){ toast('<span class="h">Stopped at '+r.minutes+' min - under 5, nothing earned</span>','dmg'); return; }
   SND.chest(); confetti(); fx(r);
   toast('⏳ <span class="p">'+r.minutes+' min of real work collected</span>');
   if(r.goalTitle) toast('🏆 <span class="c">'+fmtHm(r.minutes)+' banked on “'+esc(r.goalTitle)+'”</span>');
   if(r.questTitle) toast('📌 <span class="c">'+fmtHm(r.minutes)+' banked on “'+esc(r.questTitle)+'”</span>');
+  var mineAfter=RPG.mine(state);
+  if(mineAfter.ingots>mineBefore.ingots){ cerQueue.push(function(){ ingotScreen(mineBefore, mineAfter); }); cerPump(); }
+  if(r.dayGoal){ var dg=r.dayGoal; cerQueue.push(function(){ dayGoalScreen(dg); }); cerPump(); }
   afterAction();
 }
 function startBreakBtn(){ A.startBreak(state); persist(); render(); SND.resume(); }
@@ -1531,9 +2124,13 @@ function syncFocusPill(){
 }
 function checkFocus(){
   var f=state.activeFocus;
+  /* full focus only lives through a running work phase */
+  if(zenOn && (!f || f.awaitingBreak || f.phase!=='work')) zenClose();
+  mineSoundsSync();
   if(!f){ updateDocTitle(); syncFocusPill(); return; }
   var ev=A.tickFocus(state);
   if(ev){
+    if(zenOn) zenClose();     // the break alarm takes the screen back
     persist(); render(); updateDocTitle();
     if(ev.event==='breakReady'){ SND.alarm(); toast('🔔 <span style="color:var(--orange)">Time for a break - start it when you’re ready</span>'); if(document.hidden&&state.settings.reminders) notifyNow('ScaleMyLife','🔔 Break time - tap to start your break.'); }
     else { SND.resume(); if(ev.healed>0){ fx({hp:ev.healed}); } toast('🎯 <span class="p">Back to work - cycle '+state.activeFocus.cycles+'</span>'); if(document.hidden&&state.settings.reminders) notifyNow('ScaleMyLife','🎯 Break over - back to the quest.'); }
@@ -1542,17 +2139,484 @@ function checkFocus(){
   updateDocTitle(); syncFocusPill();
   if(tab==='focus' && !f.pausedAt && !f.awaitingBreak){
     var left=f.phaseEnd-Date.now();
+    var total=(f.phase==='work'?f.work:f.brk)*60000, pct=RPG.clamp(1-left/total,0,1);
     var cd=$('#countdown'); if(cd) cd.textContent=fmtTime(left);
+    var zt=$('#zenTime'); if(zt) zt.textContent=fmtTime(left);
+    var pb=$('#phaseBar'); if(pb) pb.style.width=(pct*100).toFixed(1)+'%';
     var ring=$('#ringFg');
     if(ring){
-      var total=(f.phase==='work'?f.work:f.brk)*60000, pct=RPG.clamp(1-left/total,0,1);
       var C=2*Math.PI*Number(ring.getAttribute('data-r')||86);
       ring.setAttribute('stroke-dashoffset',C*(1-pct));
     }
-    var sm=$('#seshMin'), sp=$('#seshPay');
-    if(sm){ var wm=Math.floor(A.focusWorkedMs(state)/60000); sm.textContent=wm; if(sp) sp.textContent=payTxt(Math.round(wm*1.2),Math.round(wm*0.6)).replace('/',' / '); }
+    mineTick();
+    if(f.phase==='work') mineLife();
   }
 }
+/* Once a worked minute: redraw the vein (only when the minute changed, so
+   the swing animation is not restarted every second), on the timer and in
+   full focus, and say so when the vein runs out mid-session. The ingot
+   itself is banked at Stop & collect. */
+var mineSeen=null;
+function mineTick(){
+  var box=$('#mineBox'), zs=$('#zenScene');
+  if(!box && !zs) return;
+  var m=mineNow(), key=m.ingots+':'+m.min;
+  if(mineSeen && mineSeen.key===key) return;
+  if(mineSeen && m.ingots>mineSeen.ingots){
+    SND.chest();
+    toast('<span class="c">Gold! A gold bar is dug out. Collect the session to keep it</span>');
+  }
+  mineSeen={key:key, ingots:m.ingots};
+  /* only the vein, the percent and the line change: the svg stays, so the
+     swing, the bats and a visitor halfway through his hello carry on */
+  [box,zs].forEach(function(host){
+    var v=host&&host.querySelector('.mvein');
+    if(v&&window.PX&&PX.mineVein) v.innerHTML=PX.mineVein(m.pct);
+  });
+  var pc=$('#minePct'); if(pc) pc.innerHTML=minePctHtml(m);
+  var fm=$('#focusMeta'); if(fm) fm.innerHTML=focusMetaInner(fm.getAttribute('data-mine')==='1');
+  dayGoalTick();
+}
+
+/* ---------- life in the mine: the bat and the visiting miner ----------
+   Timed by the session's worked minutes, not by a clock in the stylesheet:
+   the bat first comes 3 minutes in, then every 5; the other miner first
+   comes 10 minutes in, then every 15. mineLife() runs every second while
+   the timer is on screen (checkFocus) and, when a new slot is reached,
+   adds go-bat or go-visit to the scene for one play of its animation
+   (styles.css). A slot reached while you were on another screen plays when
+   you come back. Nothing here is saved. */
+var MINE_LIFE={bat:{first:180, every:300, ms:7200}, visit:{first:600, every:900, ms:10200}};
+var mineLifeSeen={sess:null, bat:-1, visit:-1}, mineLastLine='';
+/* when the bat and the visitor last set off (Date.now()) and his line, so a
+   scene drawn again mid-visit picks them up (mineLifeResume) */
+var mineEvents={bat:null, visit:null, line:''};
+/* What the visitor says. Lines that fit the moment come first (see
+   minerMomentLines), else one of these, which are true at any time. Never
+   the same line twice in a row. Keep them short (18 characters or so): the
+   bubble sits above two heads. */
+var MINER_LINES=['hi!','Nice swing!','Shiny!','Keep going!','Gold rush!','Coffee later?','Deep work, huh?','Rock on!',
+  'Dig dig dig!','You found gold?','Strong arms!','Mind the bats','So focused!','That seam is rich','Hey, partner!',
+  'Heard a rumble','Nice lantern','Steady hands','Good rhythm!','Don\u2019t stop now'];
+/* Lines that are only true right now: the gold bar nearly dug, the break
+   close, the daily goal reached or near, a long session, the hour, a
+   pickaxe better than iron, a full vault. Each visit picks one of these two
+   times in three when any apply, so the visitor reacts to your session
+   instead of saying "Almost a bar!" at 2%. */
+function minerMomentLines(){
+  var f=state.activeFocus; if(!f) return [];
+  var live=Math.floor(A.focusWorkedMs(state)/60000), m=RPG.mine(state, live), g=RPG.focusGoal(state, live);
+  var left=f.phaseEnd-Date.now(), hr=new Date().getHours(), out=[];
+  if(m.pct>=0.85) out.push('Almost a bar!','So close to gold!');
+  if(f.brk>0 && left<=5*60000) out.push('Break soon?','Almost break time');
+  if(g.on && g.met) out.push('Goal done today!');
+  else if(g.on && g.left<=15) out.push('Nearly at your goal');
+  if(live>=120) out.push('Two hours? Wow.'); else if(live>=60) out.push('An hour in. Nice!');
+  if(hr>=5 && hr<9) out.push('Early bird!');
+  if(hr>=22 || hr<4) out.push('Late shift, huh?');
+  if(m.pick && m.pick.id!=='iron') out.push('Nice '+(m.pick.id==='star'?'starmetal':m.pick.id)+' pick!');
+  if(m.ingots>=10) out.push('What a vault!');
+  return out;
+}
+function minerLine(){
+  var notLast=function(t){ return t!==mineLastLine; };
+  var moment=minerMomentLines().filter(notLast), pool=moment.length && Math.random()<0.67 ? moment : MINER_LINES.filter(notLast);
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+function mineLife(){
+  var f=state.activeFocus;
+  if(!f || f.phase!=='work' || f.pausedAt || f.awaitingBreak) return;
+  var secs=A.focusWorkedMs(state)/1000;
+  if(mineLifeSeen.sess!==f.startedAt) mineLifeSeen={sess:f.startedAt, bat:-1, visit:-1};
+  Object.keys(MINE_LIFE).forEach(function(k){
+    var e=MINE_LIFE[k], slot=secs<e.first?-1:Math.floor((secs-e.first)/e.every);
+    if(slot>mineLifeSeen[k]){ mineLifeSeen[k]=slot; mineGo(k); }
+  });
+}
+function mineGo(k){
+  var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduce) return;
+  var line='';
+  if(k==='visit'){
+    line=mineLastLine=minerLine();
+    mineEvents.line=line;
+  }
+  mineEvents[k]=Date.now();
+  document.querySelectorAll('#mineBox svg.minescene, #zenScene svg.minescene').forEach(function(svg){
+    mineLifePlay(svg, k, 0, line);
+  });
+}
+/* start (or pick up, `e` ms in) the bat's flight or the visit on one drawing
+   of the scene. A scene drawn again mid-visit (any re-render, opening full
+   focus) calls mineLifeResume, so a visitor is never cut off halfway. */
+function mineLifePlay(svg, k, e, line){
+  var cls='go-'+k;
+  if(k==='visit'){
+    var t=svg.querySelector('.mbubt'), r=svg.querySelector('.mbubr');
+    if(t && line){
+      t.textContent=line;
+      var w=0; try{ w=t.getComputedTextLength(); }catch(err){}
+      if(!w) w=line.length*0.95;
+      if(r) r.setAttribute('width', (w+2.2).toFixed(2));
+    }
+  }
+  svg.style.setProperty(k==='visit'?'--ve':'--be', Math.max(0,Math.round(e))+'ms');
+  svg.classList.remove(cls); void svg.getBoundingClientRect(); svg.classList.add(cls);
+  setTimeout(function(){ svg.classList.remove(cls); }, Math.max(0, MINE_LIFE[k].ms-e));
+}
+function mineLifeResume(){
+  var now=Date.now();
+  document.querySelectorAll('#mineBox svg.minescene, #zenScene svg.minescene').forEach(function(svg){
+    if(svg.classList.contains('still')) return;
+    ['bat','visit'].forEach(function(k){
+      var at=mineEvents[k]; if(at==null) return;
+      var e=now-at, len=k==='visit'?10000:7000;
+      if(e>=0 && e<len && !svg.classList.contains('go-'+k)) mineLifePlay(svg, k, e, mineEvents.line);
+    });
+  });
+}
+
+/* ---------- mine sounds (off by default) ----------
+   The speaker on the mine (#mineSnd, or the M key) turns them on: a pickaxe
+   clink on every hit and, now and then, a drop of water in the cave. They
+   are made in the browser with WebAudio, like the Brown noise: nothing is
+   downloaded. Each clink lands on the hit you see. The swing is locked to
+   the wall clock (PX.mine in art.js) and lasts 1.4s with the hit halfway
+   (@keyframes mineSwing in styles.css), so a hit falls whenever
+   Date.now() % 1400 is 700. Change the swing's length or its hit and change
+   MINE_SWING_MS / MINE_HIT_AT with it, or the clinks drift off the picture.
+   They play while a work phase runs, also while you are in another window
+   or tab, and stop on a pause, the break and Stop. They do not follow the
+   Sound setting: turning the speaker on is the choice. Saved in
+   state.settings.mineSounds (core.js migrate keeps it true or false). */
+var MINE_SWING_MS=1400, MINE_HIT_AT=700;
+var mineSnd={timer:null, out:null, next:0, drip:0, noise:null};
+function mineSndBtn(){
+  var on=!!(state && state.settings.mineSounds);
+  return '<button type="button" class="minesnd'+(on?' on':'')+'" id="mineSnd" aria-pressed="'+on+'" aria-label="Mine sounds" aria-keyshortcuts="M" title="Mine sounds '+(on?'on':'off')+' (M)" onclick="toggleMineSounds()">'+
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 9.5v5h4l5 4.5v-14L7 9.5z" fill="currentColor"/>'+
+    (on?'<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
+       :'<path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>')+'</svg></button>';
+}
+function toggleMineSounds(){
+  state.settings.mineSounds=!state.settings.mineSounds; persist();
+  unlockAudio();   // straight from the tap, so the browser lets the sound out
+  mineSoundsSync();
+  var b=$('#mineSnd'); if(b) b.outerHTML=mineSndBtn();
+}
+function mineSoundsWanted(){
+  var f=state && state.activeFocus;
+  return !!(f && state.settings.mineSounds && f.phase==='work' && !f.awaitingBreak && !f.pausedAt);
+}
+/* called four times a second by checkFocus, and on the speaker */
+function mineSoundsSync(){
+  if(mineSoundsWanted()){ if(!mineSnd.timer) mineSoundsStart(); }
+  else if(mineSnd.timer) mineSoundsStop();
+}
+function mineSoundsStart(){
+  if(!AC) unlockAudio();
+  if(!AC) return;
+  try{ mineSnd.out=AC.createGain(); mineSnd.out.gain.value=1; mineSnd.out.connect(AC.destination); }catch(e){ return; }
+  mineSnd.next=0; mineSnd.drip=Date.now()+6000+Math.random()*8000;
+  mineSnd.timer=setInterval(mineSoundsPlan, 250);
+  mineSoundsPlan();
+}
+/* cutting the output silences the clinks already scheduled, at once */
+function mineSoundsStop(){
+  clearInterval(mineSnd.timer); mineSnd.timer=null;
+  try{ if(mineSnd.out) mineSnd.out.disconnect(); }catch(e){}
+  mineSnd.out=null;
+}
+/* Schedule, on the audio clock, every hit in the next 1.6 seconds that is
+   not scheduled yet. The look-ahead is longer than a second because a
+   browser may slow this timer to once a second in a background tab. */
+function mineSoundsPlan(){
+  if(!mineSoundsWanted()){ mineSoundsStop(); return; }
+  if(!AC || !mineSnd.out) return;
+  if(AC.state==='suspended' && AC.resume){ try{ AC.resume(); }catch(e){} }
+  var now=Date.now(), hit=now-(now%MINE_SWING_MS)+MINE_HIT_AT;
+  if(hit<=now) hit+=MINE_SWING_MS;
+  for(; hit<now+1600; hit+=MINE_SWING_MS){
+    if(hit<=mineSnd.next) continue;
+    mineClink(AC.currentTime+(hit-now)/1000);
+    mineSnd.next=hit;
+  }
+  if(now>=mineSnd.drip){ mineDrip(AC.currentTime+0.05); mineSnd.drip=now+9000+Math.random()*12000; }
+}
+/* a pick on rock: two metal partials ringing out (pitch moved a little each
+   time, so it never sounds like a loop) over a short low thud */
+function mineClink(t){
+  var out=mineSnd.out; if(!out) return;
+  try{
+    var k=0.95+Math.random()*0.1;
+    [[1760,0.045,0.24],[1760*2.76,0.02,0.12],[880,0.03,0.1]].forEach(function(p){
+      var o=AC.createOscillator(), g=AC.createGain();
+      o.type='sine'; o.frequency.value=p[0]*k;
+      g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(p[1],t+0.004); g.gain.exponentialRampToValueAtTime(0.0001,t+p[2]);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t+p[2]+0.02);
+    });
+    if(!mineSnd.noise){
+      var len=Math.floor(AC.sampleRate*0.12), b=AC.createBuffer(1,len,AC.sampleRate), d=b.getChannelData(0);
+      for(var i=0;i<len;i++) d[i]=(Math.random()*2-1)*(1-i/len);
+      mineSnd.noise=b;
+    }
+    var n=AC.createBufferSource(), lp=AC.createBiquadFilter(), ng=AC.createGain();
+    n.buffer=mineSnd.noise; lp.type='lowpass'; lp.frequency.value=650;
+    ng.gain.setValueAtTime(0.14,t); ng.gain.exponentialRampToValueAtTime(0.0001,t+0.1);
+    n.connect(lp); lp.connect(ng); ng.connect(out); n.start(t); n.stop(t+0.12);
+  }catch(e){}
+}
+/* a drop of water: a short tone that bends upward */
+function mineDrip(t){
+  var out=mineSnd.out; if(!out) return;
+  try{
+    var o=AC.createOscillator(), g=AC.createGain();
+    o.type='sine'; o.frequency.setValueAtTime(800+Math.random()*500,t); o.frequency.exponentialRampToValueAtTime(2100,t+0.07);
+    g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.03,t+0.006); g.gain.exponentialRampToValueAtTime(0.0001,t+0.16);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t+0.18);
+  }catch(e){}
+}
+
+/* ---------- full focus ----------
+   The Full focus button on the running timer hides everything but the mine
+   and the time left: no header, no tabs, no XP, no toasts. It is a layer over
+   the page (#zen), so the timer, the music and the save keep running
+   underneath, and it asks the browser for full screen where that is allowed
+   (not on an iPhone, where the layer alone does the job). It closes on its
+   x button, on Esc, on leaving the browser's full screen, when the session
+   stops, and when the work phase ends: the break alarm takes the screen
+   back. checkFocus() keeps #zenTime and #zenScene current. */
+var zenOn=false, zenFs=false;
+function zenOpen(){
+  var f=state.activeFocus;
+  if(!f || f.phase!=='work' || f.awaitingBreak || f.pausedAt) return;
+  var z=document.getElementById('zen');
+  if(!z){ z=document.createElement('div'); z.id='zen'; document.body.appendChild(z); }
+  z.setAttribute('role','dialog'); z.setAttribute('aria-modal','true'); z.setAttribute('aria-label','Full focus');
+  z.innerHTML='<button class="zenx" onclick="zenClose()" aria-label="Leave full focus" title="Leave full focus (Esc)">✕</button>'+
+    '<div class="zenwrap"><div class="zenscene" id="zenScene">'+mineArt(mineNow(),false)+'</div>'+
+    '<div class="zentime" id="zenTime">'+fmtTime(f.phaseEnd-Date.now())+'</div></div>';
+  zenOn=true; zenFs=false; document.body.classList.add('zenon');
+  mineLifeResume();
+  var root=document.documentElement;
+  try{
+    if(root.requestFullscreen && !document.fullscreenElement){
+      var p=root.requestFullscreen();
+      if(p && p.then) p.then(function(){ zenFs=true; }).catch(function(){});
+    }
+  }catch(e){}
+  var x=z.querySelector('.zenx'); if(x&&x.focus){ try{ x.focus(); }catch(e){} }
+}
+function zenClose(){
+  if(!zenOn) return;
+  zenOn=false; document.body.classList.remove('zenon');
+  var z=document.getElementById('zen'); if(z) z.remove();
+  try{ if(zenFs && document.fullscreenElement && document.exitFullscreen){ var p=document.exitFullscreen(); if(p&&p.catch) p.catch(function(){}); } }catch(e){}
+  zenFs=false;
+}
+document.addEventListener('keydown',function(e){ if(zenOn && e.key==='Escape') zenClose(); });
+/* ---------- keyboard shortcuts (Focus) ----------
+   On the Focus screen, or in full focus:
+     Space   pause / resume (on "Time for a break": start the break)
+     F       full focus, in or out
+     S       Switch task
+     P       floating timer (where the browser can float one)
+     M       mine sounds on or off
+     Enter   start a session (setup screen, also from the task field)
+     ?       the list of shortcuts
+   Esc already leaves full focus and closes sheets (see above and the modal
+   handler). Nothing fires while you type in a field, while a sheet or a
+   celebration is open, or with Ctrl, Cmd or Alt held, so browser shortcuts
+   are untouched. Space and Enter on a focused button are left to the button
+   itself. The keys are not printed on the buttons (that made the timer
+   busy): each button's tooltip names its key, and Shortcuts under the
+   timer opens this list (on a computer only, styles.css .kbonly). */
+var FOCUS_KEYS=[['Space','Pause or resume (starts the break when it is break time)'],['F','Full focus, in or out'],
+  ['S','Switch task'],['P','Floating timer'],['M','Mine sounds on or off'],['Enter','Start the session'],['Esc','Leave full focus, close a sheet'],['?','This list']];
+function openFocusKeys(){
+  var m=$('#modal'); m.className='modal show';
+  m.innerHTML='<div class="box keysheet"><h2>Keyboard shortcuts</h2><dl class="keylist">'+
+    FOCUS_KEYS.map(function(k){ return '<dt><kbd>'+k[0]+'</kbd></dt><dd>'+k[1]+'</dd>'; }).join('')+
+    '</dl><div class="setrow" style="margin-top:14px"><button class="btn" onclick="closeModal()">Close</button></div></div>';
+}
+function focusKeys(e){
+  if(!state || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  if(tab!=='focus' && !zenOn) return;
+  if(document.querySelector('#modal.show') || document.querySelector('#overlay.show')) return;
+  var el=e.target||{}, tag=el.tagName, k=e.key, f=state.activeFocus;
+  /* Enter in the task field starts the session; any other typing is typing */
+  if(tag==='INPUT' && el.id==='fLabel' && k==='Enter' && !f){ e.preventDefault(); startFocus(); return; }
+  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||el.isContentEditable) return;
+  var onButton=tag==='BUTTON'||tag==='A'||tag==='SUMMARY'||(el.getAttribute&&el.getAttribute('role')==='button');
+  if((k===' '||k==='Spacebar'||k==='Enter') && onButton) return;
+  var key=k.length===1?k.toLowerCase():k;
+  if(key==='?'){ e.preventDefault(); openFocusKeys(); return; }
+  if(!f){
+    if(key==='Enter' && tab==='focus'){ e.preventDefault(); startFocus(); }
+    return;
+  }
+  if(key===' '||key==='Spacebar'){
+    e.preventDefault();
+    if(f.awaitingBreak) startBreakBtn();
+    else if(f.pausedAt) resumeFocusUI();
+    else { zenClose(); pauseFocusUI(); }   // full focus has no pause button, so leave it
+    return;
+  }
+  if(key==='f'){ e.preventDefault(); if(zenOn) zenClose(); else zenOpen(); return; }
+  if(key==='s'){ e.preventDefault(); zenClose(); openSwitchTask(); return; }
+  if(key==='p' && pipSupported() && f.phase==='work'){ e.preventDefault(); pipOpen(); return; }
+  if(key==='m'){ e.preventDefault(); toggleMineSounds(); return; }
+}
+document.addEventListener('keydown', focusKeys);
+
+/* ---------- floating timer (picture in picture) ----------
+   "Floating timer" keeps the time left on top of your other windows while
+   you work elsewhere. Only the time: what you are on, the digits and a thin
+   bar for the phase. The mine stays in the app, where watching it is the
+   point; next to your work it would only pull your eyes. Browsers only
+   float videos (Safari has nothing else, and it works the same in Chrome
+   and Edge), so the timer is painted onto a canvas (pipDraw), the canvas
+   is streamed into a muted video, and that video is floated.
+   - The video is set up and playing as soon as the running timer shows
+     (pipPrepare), because a browser only floats a video that has frames, and
+     only straight from the tap.
+   - pipworker.js ticks ten times a second. While the page is in the
+     background its own timers are slowed down; a worker's are not. Until the
+     window is open, it paints only twice a second.
+   - The floating window's play/pause button pauses and resumes the session
+     (Media Session, plus the video's own pause event for older Safari).
+   - It closes itself when the session stops. Firefox lets no page start
+     picture in picture, so the button does not show there. */
+var PIP_W=480, PIP_H=240;
+var pip={canvas:null, ctx:null, video:null, worker:null, on:false, n:0, t0:0, selfPlay:false};
+function pipSupported(){
+  try{
+    var c=document.createElement('canvas'), v=document.createElement('video');
+    if(!c.captureStream) return false;
+    return !!((document.pictureInPictureEnabled && v.requestPictureInPicture) ||
+      (v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode('picture-in-picture')));
+  }catch(e){ return false; }
+}
+function pipPrepare(){
+  if(pip.video || !pipSupported()) return;
+  try{
+    var c=document.createElement('canvas'); c.width=PIP_W; c.height=PIP_H;
+    pip.canvas=c; pip.ctx=c.getContext('2d'); pip.t0=Date.now();
+    pipDraw();
+    var v=document.createElement('video');
+    v.muted=true; v.playsInline=true; v.setAttribute('playsinline',''); v.setAttribute('muted','');
+    v.className='pipvideo'; v.setAttribute('aria-hidden','true'); v.setAttribute('tabindex','-1');
+    /* Safari 17 floated no window for a streamed video unless the controls
+       were on while the stream was attached (WebKit bug 262479, fixed in
+       Safari 18); turning them on and straight back off costs nothing */
+    v.controls=true; v.srcObject=c.captureStream(10); v.controls=false;
+    document.body.appendChild(v); pip.video=v;
+    var pr=v.play(); if(pr&&pr.catch) pr.catch(function(){});
+    v.addEventListener('leavepictureinpicture', pipLeft);
+    v.addEventListener('webkitpresentationmodechanged', function(){ if(v.webkitPresentationMode!=='picture-in-picture') pipLeft(); else pipEntered(); });
+    /* the window's own pause button pauses the video (older Safari); turn
+       that into pausing the session, and keep the video running so the
+       window still shows the paused timer */
+    v.addEventListener('pause', function(){
+      if(!pip.on || pip.selfPlay) return;
+      var f=state.activeFocus; if(f && !f.pausedAt && !f.awaitingBreak) pauseFocusUI();
+      pipReplay();
+    });
+    v.addEventListener('play', function(){
+      if(!pip.on || pip.selfPlay) return;
+      var f=state.activeFocus; if(f && f.pausedAt) resumeFocusUI();
+    });
+    pip.worker=new Worker('pipworker.js');
+    pip.worker.onmessage=pipTick;
+  }catch(e){ pipTeardown(); }
+}
+function pipReplay(){
+  var v=pip.video; if(!v) return;
+  pip.selfPlay=true;
+  var pr=v.play(); var done=function(){ setTimeout(function(){ pip.selfPlay=false; },50); };
+  if(pr&&pr.then) pr.then(done,done); else done();
+}
+function pipTick(){
+  if(!state || !state.activeFocus){ pipTeardown(); return; }
+  pip.n++;
+  if(pip.on || pip.n%5===0) pipDraw();
+}
+/* one frame: what you are on, the time, a thin bar for the phase */
+function pipDraw(){
+  var ctx=pip.ctx, f=state&&state.activeFocus; if(!ctx) return;
+  ctx.fillStyle='#0c0a12'; ctx.fillRect(0,0,PIP_W,PIP_H);
+  if(!f) return;
+  var now=Date.now(), work=f.phase==='work' && !f.awaitingBreak;
+  var left=f.awaitingBreak?0:Math.max(0,f.phaseEnd-(f.pausedAt||now));
+  var total=(f.phase==='work'?f.work:f.brk)*60000, pct=f.awaitingBreak?1:Math.max(0,Math.min(1,1-left/total));
+  var color=f.pausedAt?'#9a93a8':work?'#7fe0a8':'#f49d70';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  /* the top line: Paused, Break, or the task (cut to fit) */
+  ctx.font='600 20px Karla, system-ui, sans-serif'; ctx.fillStyle='#bdb5cc';
+  var top=f.awaitingBreak?'Time for a break':f.phase==='break'?'Break':(f.label||focusLinkLabel(focusLinkOf(f))||'Focus');
+  if(f.pausedAt) top='Paused · '+top;
+  while(top.length>4 && ctx.measureText(top).width>PIP_W-48) top=top.slice(0,-2)+'…';
+  ctx.fillText(top, PIP_W/2, 40);
+  /* the same digits as the page: while the timer is on screen, its own text */
+  ctx.font='64px "Press Start 2P", monospace'; ctx.fillStyle=color;
+  var cd=document.visibilityState==='visible'&&tab==='focus'?document.getElementById('countdown'):null;
+  ctx.fillText(f.awaitingBreak?'BREAK':(cd&&cd.textContent)||fmtTime(left), PIP_W/2, 124);
+  /* the phase bar */
+  var bx=60, by=196, bw=PIP_W-120, bh=8;
+  ctx.fillStyle='#2a2433'; pipRound(ctx, bx, by, bw, bh);
+  if(pct>0){ ctx.fillStyle=color; pipRound(ctx, bx, by, Math.max(bh, bw*pct), bh); }
+  pipMediaState();
+}
+function pipRound(ctx, x, y, w, h){
+  ctx.beginPath();
+  if(ctx.roundRect) ctx.roundRect(x, y, w, h, h/2); else ctx.rect(x, y, w, h);
+  ctx.fill();
+}
+function pipMediaState(){
+  if(!('mediaSession' in navigator)) return;
+  var f=state&&state.activeFocus;
+  try{ navigator.mediaSession.playbackState=(f&&f.pausedAt)?'paused':'playing'; }catch(e){}
+}
+/* the Floating timer button: straight from the tap, as the browsers require */
+function pipOpen(){
+  pipPrepare();
+  var v=pip.video; if(!v){ toast('<span class="h">This browser cannot float the timer</span>'); return; }
+  if(document.fonts && document.fonts.load){ try{ document.fonts.load('64px "Press Start 2P"'); }catch(e){} }
+  try{
+    if(document.pictureInPictureEnabled && v.requestPictureInPicture){
+      v.requestPictureInPicture().then(pipEntered).catch(function(){
+        toast('<span class="h">The floating timer is not ready yet. Tap it again in a second</span>');
+      });
+    } else if(v.webkitSetPresentationMode){ v.webkitSetPresentationMode('picture-in-picture'); }
+  }catch(e){ toast('<span class="h">This browser would not float the timer</span>'); }
+}
+function pipEntered(){
+  if(pip.on) return;
+  pip.on=true; pipDraw();
+  if('mediaSession' in navigator){
+    try{
+      navigator.mediaSession.metadata=window.MediaMetadata?new MediaMetadata({title:'Focus session', artist:'ScaleMyLife'}):null;
+      navigator.mediaSession.setActionHandler('pause', function(){ var f=state.activeFocus; if(f && !f.pausedAt && !f.awaitingBreak) pauseFocusUI(); pipReplay(); pipDraw(); });
+      navigator.mediaSession.setActionHandler('play', function(){ var f=state.activeFocus; if(f && f.pausedAt) resumeFocusUI(); pipReplay(); pipDraw(); });
+    }catch(e){}
+  }
+}
+function pipLeft(){ pip.on=false; }
+function pipTeardown(){
+  try{
+    if(pip.video){
+      if(document.pictureInPictureElement===pip.video && document.exitPictureInPicture){ var p=document.exitPictureInPicture(); if(p&&p.catch) p.catch(function(){}); }
+      else if(pip.video.webkitPresentationMode==='picture-in-picture' && pip.video.webkitSetPresentationMode) pip.video.webkitSetPresentationMode('inline');
+      var st=pip.video.srcObject; if(st&&st.getTracks) st.getTracks().forEach(function(t){ t.stop(); });
+      pip.video.remove();
+    }
+    if(pip.worker) pip.worker.terminate();
+    if('mediaSession' in navigator){ try{ navigator.mediaSession.setActionHandler('pause',null); navigator.mediaSession.setActionHandler('play',null); }catch(e){} }
+  }catch(e){}
+  pip={canvas:null, ctx:null, video:null, worker:null, on:false, n:0, t0:0, selfPlay:false};
+}
+
+document.addEventListener('fullscreenchange',function(){ if(zenOn && zenFs && !document.fullscreenElement) zenClose(); });
 
 /* pick a storefront icon from the reward's title (fallback per shop tab) */
 var SHOP_ICONS=[[/(gaming|game(?!.*gear)|play)/i,'🎮'],[/(episode|series|netflix|show)/i,'📺'],[/(movie|cinema|film)/i,'🎬'],
@@ -1596,12 +2660,12 @@ function balanceHero(){
     '<div class="balnum" id="balCoins">💰 '+state.hero.coins+'</div>'+
     '<div class="balrow"><span>Earned today <b style="color:var(--ok)">+'+earned+' 💰</b></span>'+
     '<span>Spent today <b style="color:var(--text-2)">'+spent+' 💰</b></span></div>'+
-    /* how rewards work, for a first visit: three steps, always shown, short */
-    '<ol class="howsteps">'+
+    /* how rewards work, until the first reward is bought: three short steps */
+    (state.counters.purchases?'':'<ol class="howsteps">'+
       '<li><b>Earn coins</b><span>Every quest and habit pays some.</span></li>'+
       '<li><b>Add your treats</b><span>Real rewards, priced in coins.</span></li>'+
       '<li><b>Buy one, guilt free</b><span>If you can pay, you earned it.</span></li>'+
-    '</ol>'+
+    '</ol>')+
     (escOn?'<div class="hint">Price surge is on: buying the same treat twice in one day costs more.</div>':'')+
     '</div>';
 }
@@ -1640,7 +2704,7 @@ function suggestedSection(){
   var idxs=suggestedRewards();
   if(!idxs.length) return '';
   return '<div class="panel" id="shop-suggested" style="margin-top:14px"><h3>✨ Suggested for you</h3>'+
-    '<div class="hint" style="margin-bottom:10px">Ideas to start with. Add one and it joins your rewards below.</div>'+
+
     '<div class="shopgrid">'+idxs.map(function(i){
       var it=PRESETS.shop.market[i];
       return '<div class="scard sugg"><div class="sicon" aria-hidden="true">'+shopIcon(it[0],'market')+'</div>'+
@@ -1687,7 +2751,7 @@ function yourRewardsSection(){
     addForm('s-market','Add your own reward','<input id="sTitle-market" placeholder="Cinema night…">'+
     '<div class="row"><input id="sPrice-market" type="number" min="1" placeholder="price" aria-label="Price in coins" style="max-width:110px">'+
     '<input id="sLimit-market" type="number" min="0" placeholder="max/day" aria-label="Most per day (optional)" style="max-width:150px" title="0 = unlimited">'+
-    '<button class="btn buy" onclick="addShop(\'market\')">Add reward</button></div>','Something you enjoy, priced in coins. You set the price.')+'</div>';
+    '<button class="btn buy" onclick="addShop(\'market\')">Add reward</button></div>','Something you enjoy, priced in coins.')+'</div>';
 }
 
 /* Protection: the Streak Shield always shows here, even before it has ever
@@ -1716,7 +2780,7 @@ function protectionSection(){
 function guiltyPleasuresSection(){
   var items=state.shop.filter(function(i){return i.tab==='black';});
   return '<div class="panel" id="shop-black" style="margin-top:14px"><h3>🕶️ Guilty pleasures</h3>'+
-    '<div class="hint" style="margin-bottom:10px">Costs coins and HP, twice a day at most. It beats lying to yourself.</div>'+
+    '<div class="hint" style="margin-bottom:10px">Costs coins and HP, twice a day at most.</div>'+
     (items.length?'<div class="shopgrid">'+items.map(shopCard).join('')+'</div>'
       :emptyState('🕶️','Nothing stocked here','Add the treat you already reach for anyway - naming it is more honest than pretending.'))+
     addForm('s-black','Add a guilty pleasure','<input id="sTitle-black" placeholder="Netflix past midnight…">'+
@@ -1804,13 +2868,25 @@ function insightsPanel(){
   var iv=RPG.insights(state);
   var body;
   if(!iv.enough){
-    body='<div class="empty">Log your mood for '+Math.max(0,6-iv.sampleSize)+' more day'+((6-iv.sampleSize)===1?'':'s')+' ('+iv.sampleSize+'/6) and Insights starts showing what moves it: sleep, focus, slips.</div>';
+    body='<div class="empty">Log your mood on '+Math.max(0,6-iv.sampleSize)+' more day'+((6-iv.sampleSize)===1?'':'s')+' to see what moves it.</div>';
   } else if(!iv.findings.length){
-    body='<div class="empty">No strong pattern yet across your good and low days. Keep logging, the signal sharpens with more data.</div>';
+    body='<div class="empty">No clear pattern yet. Keep logging.</div>';
   } else {
     body=iv.findings.map(function(f){ return '<div class="insight"><span class="ic">'+f.icon+'</span><span>'+esc(f.text)+'</span></div>'; }).join('');
   }
-  return '<div class="panel"><h3>Insights <span class="sub">what moves your mood</span></h3>'+body+'</div>';
+  /* the heading says what the panel is, so it needs no subtitle */
+  return '<div class="panel insights"><h3>What moves your mood</h3>'+body+'</div>';
+}
+/* Focus by project: each main quest and folder that had focus this calendar
+   week or month, with both totals side by side (RPG.focusByProject). */
+function projectFocusPanel(){
+  var list=projFocus().list, body;
+  if(!list.length) body='<div class="empty">Tag a focus run with a main quest or a folder to see its time here.</div>';
+  else body='<div class="pfhead"><span></span><span>This week</span><span>This month</span></div>'+list.map(function(r){
+    return '<div class="pfrow"><span class="pfname">'+(r.kind==='folder'?svgIcon('folder','sm'):'🏆')+' '+esc(r.name)+'</span>'+
+      '<span class="pfw">'+(r.week?fmtHm(r.week):'-')+'</span><span class="pfm">'+(r.month?fmtHm(r.month):'-')+'</span></div>';
+  }).join('');
+  return '<div class="panel projfocus"><h3>Focus by project</h3>'+body+'</div>';
 }
 function focusPanel(){
   var month=focusSpan===30;
@@ -1818,7 +2894,7 @@ function focusPanel(){
   var toggle='<span class="spantoggle right"><button class="'+(month?'':'on')+'" onclick="focusSpan=7;render()">Week</button><button class="'+(month?'on':'')+'" onclick="focusSpan=30;render()">Month</button></span>';
   var body;
   if(!f.totalMin){
-    body='<div class="empty">No focus sessions in this window. Start a run from Today, tag it with a life area, and what you worked on shows up here day by day.</div>';
+    body='<div class="empty">No focus runs in the last '+(month?'30':'7')+' days.</div>';
   } else {
     var legend='<div class="focuslegend">'+f.skills.map(function(id){
       return '<span><i style="background:'+skillColorById(id)+'"></i>'+skillLabelById(id)+'</span>';
@@ -1836,8 +2912,8 @@ function focusPanel(){
     }).join('');
     body=legend+'<div class="focusbars">'+rows+'</div>';
   }
-  /* "this week" / "this month" is asserted by a test in month mode */
-  var total=f.totalMin?'<span class="cnt">'+fmtHm(f.totalMin)+' this '+(month?'month':'week')+'</span>':'';
+  /* the total alone: the Week/Month toggle beside it already names the span */
+  var total=f.totalMin?'<span class="cnt">'+fmtHm(f.totalMin)+'</span>':'';
   return '<div class="panel"><h3>Focus by life area'+total+toggle+'</h3>'+body+'</div>';
 }
 /* GitHub-style consistency grid: 12 weeks of days, one square each, lit by XP.
@@ -1849,9 +2925,9 @@ function heatmapPanel(){
   var cells=h.cells.map(function(c){
     return '<i class="hc l'+c.level+(c.future?' fut':'')+'" title="'+c.day+(c.future?'':' · '+c.xp+' XP')+'"></i>';
   }).join('');
-  var cap=h.total
-    ?'<b>'+h.activeDays+'</b> active day'+(h.activeDays===1?'':'s')+' in the last 12 weeks, <b>'+h.total+'</b> XP'
-    :'Every day you earn XP lights a square. Come back in a few days and watch the wall fill.';
+  /* the active-day count is a big number in streakPanel(); the caption only
+     names the period, or explains the empty grid */
+  var cap=h.total?'Last 12 weeks':'Every day you earn XP lights a square.';
   return '<div class="heatwrap"><div class="heatmap">'+cells+'</div></div>'+
     '<div class="heatfoot"><span class="heatcap">'+cap+'</span>'+
     '<span class="heatkey"><span>less</span><i class="hc l0"></i><i class="hc l1"></i><i class="hc l2"></i><i class="hc l3"></i><i class="hc l4"></i><span>more</span></span></div>';
@@ -1860,11 +2936,13 @@ function heatmapPanel(){
    consistency grid. "best streak" (lower case) is asserted by a test. */
 function streakPanel(){
   var h=state.hero, best=Math.max(h.bestStreak||0,h.streak||0);
+  var act=RPG.heatmap(state,12).activeDays;
   var shield=(h.shields||0)>0?'<span class="cnt shieldon" title="Used automatically the first day you miss, so the streak survives">'+svgIcon('shield','sm')+' shield held</span>':'';
   return '<div class="panel streakcard"><h3>Streak'+shield+'</h3>'+
     '<div class="streaknums">'+
-      '<div class="sn cur">'+svgIcon('flame')+'<b class="v">'+h.streak+'</b><span class="k">day'+(h.streak===1?'':'s')+' running</span></div>'+
+      '<div class="sn cur"><span class="snn">'+svgIcon('flame')+'<b class="v">'+h.streak+'</b></span><span class="k">day'+(h.streak===1?'':'s')+' running</span></div>'+
       '<div class="sn"><b class="v">'+best+'</b><span class="k">best streak</span></div>'+
+      '<div class="sn"><b class="v">'+act+'</b><span class="k">active day'+(act===1?'':'s')+'</span></div>'+
     '</div>'+heatmapPanel()+'</div>';
 }
 /* trophy shelf: every weekly boss slain */
@@ -1902,7 +2980,8 @@ function leaderboardPanel(){
   if(typeof SMLCloud==='undefined'||!SMLCloud.configured()) return '';
   var friends=boardView==='friends';
   var toggle='<span class="spantoggle right"><button class="'+(friends?'':'on')+'" onclick="boardView=\'global\';render()">Global</button><button class="'+(friends?'on':'')+'" onclick="boardView=\'friends\';render()">Friends</button></span>';
-  var head='<div class="panel"><h3>Leaderboard <span class="cnt">weekly XP</span>'+toggle+'</h3>';
+  /* no "weekly XP" subtitle: every row ends in "xp/wk" */
+  var head='<div class="panel"><h3>Leaderboard'+toggle+'</h3>';
   if(!cloudOn()) return head+'<div class="empty">Sign in (⚙️ → Cloud sync) and join to race other heroes on weekly XP.</div></div>';
   if(friends){
     if(!state.settings.friends) return head+'<div class="empty">Enable friends in ⚙️ Settings, share your code, and race your friends here.</div><button class="btn wide" onclick="openSettings()">🤝 Enable friends</button></div>';
@@ -1933,15 +3012,13 @@ function leaderboardPanel(){
 /* The encouraging line under the three rings: the engine's suggestion for next
    week, then the week's two facts in one muted line. .review and .rv.suggest
    are queried by a test and by the tour. */
+/* The best day is left out of the facts line: the tallest bar in XP by day
+   already shows it. The toughest monster is shown nowhere else. */
 function reviewBox(){
   var rev=RPG.weeklyReview(state);
-  var best=rev.bestDay&&rev.bestXp>0?new Date(rev.bestDay+'T00:00:00').toLocaleDateString('en-US',{weekday:'long'}):null;
-  var facts=[];
-  if(best) facts.push('Best day '+best+', <b>'+rev.bestXp+' XP</b>');
-  if(rev.worstMonster) facts.push('Toughest monster '+esc(rev.worstMonster)+', <b>'+rev.worstN+' slip'+(rev.worstN===1?'':'s')+'</b>');
   return '<div class="review">'+
     '<div class="rv suggest"><span class="k">'+svgIcon('target')+'</span><span class="v">'+esc(rev.suggestion)+'</span></div>'+
-    (facts.length?'<div class="rv facts">'+facts.join(' · ')+'</div>':'')+'</div>';
+    (rev.worstMonster?'<div class="rv facts">Toughest monster '+esc(rev.worstMonster)+', <b>'+rev.worstN+' slip'+(rev.worstN===1?'':'s')+'</b></div>':'')+'</div>';
 }
 /* full journal history, grouped by month, filtered in place */
 function journalArchive(){
@@ -1999,17 +3076,19 @@ function chartDefs(){
 }
 /* third chart row: sleep hours per day, weekly total + long-run average */
 function sleepChartHtml(w){
-  var slMax=9, slWeek=0, logged=false;
+  var slMax=9, slWeek=0, nights=0, logged=false;
   w.days.forEach(function(d){ var s=state.sleep[d]; if(s&&s.hours>slMax) slMax=s.hours; });
   var cols=w.days.map(function(d){
-    var s=state.sleep[d], v=s?s.hours:0; slWeek+=v; if(v) logged=true;
+    var s=state.sleep[d], v=s?s.hours:0; slWeek+=v; if(v){ logged=true; nights++; }
     return chartCol(v,v/slMax,dayLetter(d),'pgSleep');
   }).join('');
-  var all=Object.keys(state.sleep).map(function(k){ return state.sleep[k].hours; });
-  var avg=all.length?Math.round(all.reduce(function(a,b){return a+b;},0)/all.length*10)/10:0;
-  if(!logged) return '<div class="chartcap">Log sleep on Today and your sleep chart appears here.</div>';
+  /* average over the nights logged this week, not over all seven: a night
+     with no entry is a gap, not zero hours of sleep */
+  var nightAvg=nights?Math.round(slWeek/nights*10)/10:0;
+  /* no sleep logged this week: no chart and no nudge, the XP chart stands alone */
+  if(!logged) return '';
   return '<div class="chart sleepchart">'+cols+'</div>'+
-    '<div class="chartcap">Sleep, last 7 days · <b>'+(Math.round(slWeek*10)/10)+'h</b> this week'+(all.length?' · <b>'+avg+'h</b> long-run average':'')+'</div>';
+    '<div class="chartcap">Sleep · <b>'+nightAvg+'h</b> a night</div>';
 }
 /* ---------- This week: three rings ----------
    XP against last week, habits kept against what the targets asked for, focus
@@ -2043,22 +3122,24 @@ function habitsKeptWeek(){
   });
   return {kept:kept, possible:possible, pct:possible?kept/possible:0};
 }
+/* cap is the one grey line under a ring; '' leaves it out */
 function ringCard(pct,stroke,num,label,cap,cls){
   return '<div class="wring'+(cls?' '+cls:'')+'">'+miniRing(pct,88,stroke,6,'pring')+
-    '<b class="wv">'+num+'</b><span class="wl">'+label+'</span><span class="wd">'+cap+'</span></div>';
+    '<b class="wv">'+num+'</b><span class="wl">'+label+'</span>'+(cap?'<span class="wd">'+cap+'</span>':'')+'</div>';
 }
+/* Each ring's caption says only what the big number cannot: the XP ring its
+   change on last week (nothing to compare in a first week), the focus ring its
+   target. The habits ring shows kept/possible as the number itself. */
 function weekRings(w){
   var xpNow=w.tot.xp, xpPrev=lastWeekXp(), diff=xpNow-xpPrev;
   var xpPct=xpPrev>0?Math.min(1,xpNow/xpPrev):(xpNow>0?1:0);
-  var xpCap=xpPrev>0
-    ?(diff===0?'same as last week':(diff>0?'+':'-')+Math.abs(diff)+' vs last week')
-    :(xpNow>0?'first week on the board':'nothing earned yet');
+  var xpCap=xpPrev>0?(diff===0?'same as last week':(diff>0?'+':'-')+Math.abs(diff)+' vs last week'):'';
   var hk=habitsKeptWeek();
   var fm=w.tot.focusMin;
   return '<div class="rings">'+
     ringCard(xpPct,'var(--brand)',String(xpNow),'XP',xpCap,diff>0&&xpPrev>0?'up':'')+
-    ringCard(hk.pct,'var(--ok)',Math.round(hk.pct*100)+'%','habits kept',hk.possible?hk.kept+' of '+hk.possible+' checks':'no good habits yet')+
-    ringCard(Math.min(1,fm/FOCUS_WEEK_TARGET),'var(--info)',fmtHm(fm),'focus',fm?'of a '+(FOCUS_WEEK_TARGET%60?fmtHm(FOCUS_WEEK_TARGET):(FOCUS_WEEK_TARGET/60)+'h')+' week':'no focus runs yet')+
+    ringCard(hk.pct,'var(--ok)',hk.kept+'/'+hk.possible,'habits kept','')+
+    ringCard(Math.min(1,fm/FOCUS_WEEK_TARGET),'var(--info)',fmtHm(fm),'focus','of '+(FOCUS_WEEK_TARGET%60?fmtHm(FOCUS_WEEK_TARGET):(FOCUS_WEEK_TARGET/60)+'h'))+
     '</div>';
 }
 /* The Progress screen, top to bottom: header row, hero card, life areas (the
@@ -2141,49 +3222,83 @@ function renderStats(){
     return '<div class="logweek"><span>'+label+'</span>'+(wxp?'<span class="lwxp">+'+wxp+' XP</span>':'')+'</div>'+
       byWeek[wk].map(function(d){ return logDayHtml(d, byDay[d]); }).join('');
   }).join('')||'<div class="empty">Nothing logged yet. Clear a quest and it lands here.</div>';
-  /* the tiles that are not already a ring or a streak number above them;
-     "defeats" and "comebacks" appear once there has been a defeat (a test
-     looks for both words). Coin tiles wait for the Market and the monster
-     tile for HP and monsters, like everywhere else (staged heroes, Calm). */
+  /* The week's tiles sit inside the Last 7 days panel, so their period is
+     never in doubt. Coin tiles wait for the Market and the monster tile for
+     HP and monsters, like everywhere else (staged heroes, Calm). */
   var tiles='<div class="statgrid">'+
     (sysOn('rewards')?'<div class="stat"><div class="v">'+w.tot.earned+'</div><div class="k">coins earned</div></div>'+
       '<div class="stat"><div class="v">'+w.tot.spent+'</div><div class="k">coins spent</div></div>':'')+
     '<div class="stat"><div class="v b">'+w.tot.quests+'</div><div class="k">quests cleared</div></div>'+
     (sysOn('stakes')?'<div class="stat"><div class="v r">'+w.tot.slips+'</div><div class="k">monster hits</div></div>':'')+
-    ((state.counters.deaths||0)>0?'<div class="stat"><div class="v r">'+state.counters.deaths+'</div><div class="k">defeats</div></div>'+
-      '<div class="stat"><div class="v w">'+(state.counters.comebacks||0)+'</div><div class="k">comebacks</div></div>':'')+
     '</div>';
+  /* Defeats and comebacks are all-time counts, so they stay out of the week
+     panel, in their own row under the streak, once there has been a defeat
+     (a test looks for both words). */
+  var lifeTiles=(state.counters.deaths||0)>0?'<div class="statgrid">'+
+    '<div class="stat"><div class="v r">'+state.counters.deaths+'</div><div class="k">defeats</div></div>'+
+    '<div class="stat"><div class="v w">'+(state.counters.comebacks||0)+'</div><div class="k">comebacks</div></div></div>':'';
+  /* the mood row only shows once a mood was logged this week: a row of dots
+     says nothing. The faces need no caption. */
+  var moodRow=w.moods.some(function(m){ return m.emoji!=='·'; })
+    ?'<div class="moodstrip" aria-label="Mood, last 7 days">'+w.moods.map(function(m){return '<span>'+m.emoji+'</span>';}).join('')+'</div>':'';
 
   $('#view').innerHTML='<div class="progress">'+
     '<div class="proghead"><span class="hi">Progress</span>'+
       '<button class="btn small" onclick="shareRecap()" title="Create a shareable image of your week">'+svgIcon('arrow-up-right','sm')+' Share my week</button></div>'+
     '<div class="panel herocard">'+heroSheetTop('card')+'</div>'+
-    /* render() swaps #skillsRow into this slot right after the view is built */
+    /* render() swaps #skillsRow into this slot right after the view is built.
+       The hint was asked for (life areas were unclear to new heroes): keep it. */
     '<div class="panel lifeareas"><h3>Life areas <span class="cnt">'+state.skills.length+'</span></h3>'+
-      '<div class="hint lahint">The parts of your life you are growing. Every quest and habit is tagged with one; clearing it gives that area XP, and higher levels pay bonus XP.</div>'+
+      '<div class="hint lahint">Every quest and habit feeds one. Higher levels pay bonus XP.</div>'+
       '<div id="skillsSlot"></div></div>'+
-    '<div class="panel thisweek"><h3>This week <span class="cnt">last 7 days</span></h3>'+weekRings(w)+chroniclePanel()+reviewBox()+'</div>'+
+    /* "Last 7 days", not "This week": the Focus by project panel uses the
+       calendar week, and both reading "this week" would mean two things */
+    '<div class="panel thisweek"><h3>Last 7 days</h3>'+weekRings(w)+tiles+chroniclePanel()+reviewBox()+'</div>'+
     ladderPanel()+
     streakPanel()+
-    tiles+
-    '<div class="panel xpchart"><h3>XP over 7 days <span class="cnt">'+w.tot.xp+' XP</span></h3>'+
+    lifeTiles+
+    '<div class="panel xpchart"><h3>XP by day</h3>'+
     chartDefs()+
     '<div class="chart">'+chart+'</div>'+
-    '<div class="moodstrip">'+w.moods.map(function(m){return '<span>'+m.emoji+'</span>';}).join('')+'</div>'+
-    '<div class="chartcap">Mood, last 7 days</div>'+
+    moodRow+
     sleepChartHtml(w)+'</div>'+
     focusPanel()+
+    projectFocusPanel()+
+    goldMinePanel()+
     insightsPanel()+
     trophyShelf()+
     (sysOn('social')?leaderboardPanel():'')+
     '<div class="panel"><h3>Achievements <span class="cnt">'+state.achievements.length+'/'+RPG.ACHIEVEMENTS.length+'</span></h3>'+
+    /* titles are earned (RPG.bestTitle); until the first one, say how */
+    (state.hero.title?'':'<div class="hint achhint">Your first achievement earns you a title.</div>')+
     '<div class="achgrid">'+achHtml+'</div>'+achMore+'</div>'+
     '<div class="panel"><h3>Adventure log</h3><div class="advlog">'+logHtml+'</div>'+logMore+'</div>'+
     '</div>';
 }
 
 var seenDay = null;
+/* Focus time per project (RPG.focusByProject), worked out once per redraw:
+   render() clears it, the first card or panel that asks fills it. */
+var projFocusMemo=null;
+function projFocus(){ return projFocusMemo||(projFocusMemo=RPG.focusByProject(state)); }
+/* The focus line on a main quest card: this week and this month, then the
+   all-time total only when it adds something (time from before this month).
+   Older saves have all-time minutes but no tagged log lines, so they get the
+   all-time figure alone. */
+function goalFocusHtml(g){
+  var r=projFocus().goals[g.id]||{week:0,month:0}, all=g.focusMin||0, line=projFocusLine('goal',g.id);
+  if(!line && !all) return '';
+  if(!line) return '<div class="gfocus">⏳ '+fmtHm(all)+' invested in all</div>';
+  return '<div class="gfocus">⏳ '+line+(all>r.month?' · '+fmtHm(all)+' in all':'')+'</div>';
+}
+/* "1h 10m this week · 3h this month" for a main quest or folder, '' if none */
+function projFocusLine(kind,id){
+  var r=projFocus()[kind==='folder'?'folders':'goals'][id];
+  if(!r||(!r.week&&!r.month)) return '';
+  return fmtHm(r.week)+' this week · '+fmtHm(r.month)+' this month';
+}
 function render(){
+  projFocusMemo=null;
   if(RPG.dailyReset(state) && seenDay){ toast('🌅 <span class="p">New day - dailies are fresh</span>'); }
   seenDay = state.lastSeenDay;
   persist();
@@ -2330,14 +3445,14 @@ function addQuest(){
   var raw=$('#qTitle').value.trim(); if(!raw) return;
   var t=(quickParsed.q.trim()===raw)?(RPG.parseTask(raw, new Date()).title||raw):raw; quickParsed.q='';
   A.addQuest(state,{title:t,diff:$('#qDiff').value,skillId:$('#qSkill').value||null,
-    due:$('#qDue').value||null,recurring:false,days:null,main:null});
+    due:$('#qDue').value||null,recurring:false,days:null,main:null,folder:folderPicked('qFolder')});
   persist(); render();
 }
 function addDaily(){
   var raw=$('#dTitle').value.trim(); if(!raw) return;
   var t=(quickParsed.d.trim()===raw)?(RPG.parseTask(raw, new Date()).title||raw):raw; quickParsed.d='';
   A.addQuest(state,{title:t,diff:$('#dDiff').value,skillId:$('#dSkill').value||null,
-    due:null,recurring:true,days:pendingDays.slice(),main:null});
+    due:null,recurring:true,days:pendingDays.slice(),main:null,folder:folderPicked('dFolder')});
   pendingDays=[];
   persist(); render();
 }
@@ -2348,7 +3463,7 @@ function addStep(goalId){
   persist(); render();
 }
 function addGoal(){ var t=$('#gTitle').value.trim(); if(!t) return;
-  A.addGoal(state,{title:t,note:''}); persist(); render(); }
+  A.addGoal(state,{title:t,note:'',folder:folderPicked('gFolder')}); persist(); render(); }
 function doGoal(id){
   var p=A.goalProgress(state,id);
   if(p.total>0 && p.done<p.total && !confirm('Steps are at '+p.done+'/'+p.total+'. Complete the main quest anyway?')) return;
@@ -2578,7 +3693,23 @@ function heroSheetTop(where){
   var col=RANK_COLORS[r.code]||'var(--gold)';
   var need=RPG.xpForLevel(h.level), left=Math.max(0,need-h.xp);
   var asc=(h.ascension||0)>0?' · Season '+h.ascension:'';
-  return '<div class="herotop'+(card?' card':'')+'">'+
+  /* The Progress card ('card') sits right under the hero banner, which already
+     shows the avatar, name, title, level, rank and XP bar. So the card skips
+     all of that and leads with what is next: XP to the next level, the next
+     rank, HP. The Hero sheet (openCharacter) still gets the full block. */
+  if(card) return '<div class="herotop card">'+
+    '<div class="nextlv"><span class="nlv"><b>'+left+'</b> XP to Lv.'+(h.level+1)+'</span>'+
+    (nr
+      ?'<button class="btn ghost small ranknext" aria-label="Next rank '+nr.code+' at level '+nr.min+'. See all ranks" onclick="openRanks()">▲ Rank '+nr.code+' at Lv.'+nr.min+' '+svgIcon('chevron-right','sm')+'</button>'
+      :'<button class="btn ghost small ranknext" aria-label="Max rank reached. Ascend into a new season" onclick="openAscend()">✦ Max rank. Ascend into a new season '+svgIcon('chevron-right','sm')+'</button>')+
+    '</div>'+
+    '<div class="hpline">'+(sysOn('stakes')?'<span>❤️ HP '+h.hp+' / '+maxHp+'</span>'+
+      '<button class="btn small" onclick="openDefeatInfo()">What happens at zero HP?</button>':'')+
+      '<button class="btn small" onclick="openCharacter()" title="Name, avatar, theme">'+svgIcon('pencil','sm')+' Customize</button>'+
+    '</div>'+
+    todayGlance()+
+    '</div>';
+  return '<div class="herotop">'+
     '<div class="heroid"><div class="heroav">'+avHtml(h.avatar)+'</div>'+
       '<div class="grow"><div class="heroname">'+esc(h.name)+'</div>'+
       /* the pixel font is allowed here because the number is 14px or larger;
@@ -2601,7 +3732,6 @@ function heroSheetTop(where){
     /* the HP half of this row waits for HP and monsters (staged heroes, Calm) */
     '<div class="hpline">'+(sysOn('stakes')?'<span>❤️ HP '+h.hp+' / '+maxHp+'</span>'+
       '<button class="btn small" onclick="openDefeatInfo()">What happens at zero HP?</button>':'')+
-      (card?'<button class="btn small" onclick="openCharacter()" title="Name, title, avatar, theme">'+svgIcon('pencil','sm')+' Customize</button>':'')+
     '</div>'+
     todayGlance()+
     '</div>';
@@ -2729,7 +3859,7 @@ function openSettings(){
       }).join('')+'</select></div>'+
       '<div class="hint" style="margin-top:2px;margin-bottom:8px">Today’s unfinished dailies get a friendly reminder at this time.</div>':'')+
     '<div class="flabel">Game intensity</div>'+intensityControl(state.settings.intensity||'classic','setIntensity')+
-    '<div class="flabel">🌙 Rest days <span class="hint" style="display:inline">- your streak won’t break on these</span></div>'+
+    '<div class="flabel">🌙 Rest days <span class="hint" style="display:inline">(your streak won’t break on these)</span></div>'+
     '<div class="daysrow">'+MON_ORDER.map(function(i){
       return '<button type="button" class="dow'+((state.settings.restDays||[]).indexOf(i)>=0?' on':'')+'" onclick="toggleRestDay('+i+')">'+DOW[i][0]+'</button>';
     }).join('')+'</div>'+
@@ -2741,10 +3871,8 @@ function openSettings(){
     (hasPreCloudBackup()?'<div class="setrow"><button class="btn" onclick="restorePreCloud()" title="Bring back the save from just before the last cloud load">↩ Restore save from before last sync</button></div>':'')+
     '<div class="setrow"><button class="btn" style="border-color:var(--hp);color:var(--hp)" onclick="resetAll()">Reset everything</button>'+
     '<button class="btn" onclick="closeModal()">Close</button></div>'+
-    '<div class="hint">'+(cloudOn()
-      ?'Your save lives in this browser AND in your cloud account (synced automatically). The JSON export is an extra offline backup.'
-      :'Your save lives only in this browser right now. Sign in above to keep a cloud copy, or export a JSON backup from time to time.')+
-    ' &nbsp;·&nbsp; <a href="privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="terms.html" target="_blank" rel="noopener">Terms</a></div></div>';
+    /* the Cloud sync section above already says where the save lives */
+    '<div class="hint"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="terms.html" target="_blank" rel="noopener">Terms</a></div></div>';
   if(state.settings.friends && cloudOn()) setTimeout(loadFriendList,0);
 }
 function toggleSound(){ state.settings.sound=!state.settings.sound; persist(); openSettings(); if(state.settings.sound) SND.earn(); }
@@ -3630,13 +4758,16 @@ function tutSkip(){ if(state){ closeModal(); } else { onboarding(); } }
    render and inside createHero, so createHero reads one object. If you add a
    pick, add it to obFresh() as well or it will leak into the next hero after
    a reset. */
-var OB_STEPS=4;
+/* Three steps: hero, your day, your plate. The old fourth step ("Your
+   board") only repeated the plate, so the plate step now holds everything,
+   the starter set included, and every card on it can be edited there. */
+var OB_STEPS=3;
 /* Game intensity, written for someone who has never seen the app: no word
    here (HP, monster) is assumed known. Keep it in step with INTENSITY, the
    Settings version further down. */
 var OB_MODES=[
   ['calm','🌿','Calm','Just progress. Tasks and habits earn XP and levels, and nothing can go wrong.'],
-  ['classic','⚔️','Classic','From level 3 you get a health bar. Bad habits become monsters: an honest slip costs a little health, rest brings it back. Run out and you earn less until you recover.'],
+  ['classic','⚔️','Classic','A health bar from level 3. Bad habits become monsters: a slip costs health, rest brings it back. Run out and you earn less for a while.'],
   ['hardcore','💀','Hardcore','Classic with real stakes: running out of health also costs half your coins.']
 ];
 var OB_MINUTES=[[15,'15 min'],[30,'30 min'],[60,'1 hour or more']];
@@ -3653,7 +4784,10 @@ var OB_STRUGGLES=[['phone','Phone'],['procrastination','Procrastination'],['slee
    renaming an id here means renaming it there too. */
 var OB_MONSTERS={phone:'Doomscrolling',procrastination:'Putting off the hard task',sleep:'Late-night scrolling',junk:'Junk food binge',
   gaming:'Gaming instead of working',spending:'Impulse buying',workout:'Skipping the workout'};
-function obFresh(){ return {name:'',avatar:null,paths:['general'],theme:null,minutes:30,struggle:'none',intensity:'classic',habitsOff:{},questsOff:{},targets:{}}; }
+/* edits: renames and difficulty changes to starter rows, keyed by
+   kind+':'+the row's ORIGINAL title (like habitsOff and targets), so a
+   rename never loses the row's other choices. createHero applies them. */
+function obFresh(){ return {name:'',avatar:null,paths:['general'],theme:null,minutes:30,struggle:'none',intensity:'classic',habitsOff:{},questsOff:{},targets:{},edits:{}}; }
 var ob=obFresh(), obStep=1, obSug=null;
 function obSync(){
   ob.avatar=pickedAv||ob.avatar||'🧙';
@@ -3675,7 +4809,7 @@ function obLists(st){
      hero get different ids for the same areas, and obCovers compares the two. */
   function area(id){ var n=''; st.skills.forEach(function(k){ if(k.id===id) n=k.name; }); return n; }
   st.habits.forEach(function(h){ if(h.type==='good') habits.push({id:h.id,title:h.title,target:h.target,area:area(h.skillId)}); });
-  st.quests.forEach(function(q){ quests.push({id:q.id,title:q.title,recurring:!!q.recurring,di:q.recurring?di++:-1,area:area(q.skillId)}); });
+  st.quests.forEach(function(q){ quests.push({id:q.id,title:q.title,diff:q.diff||'normal',recurring:!!q.recurring,di:q.recurring?di++:-1,area:area(q.skillId)}); });
   /* market items only, minus the protection items (Streak Shield): those are
      not "rewards you picked", the Rewards screen shows them under Protection */
   st.shop.forEach(function(s){ if(s.tab==='market'&&!s.special) rewards.push({id:s.id,title:s.title,price:s.price}); });
@@ -3723,9 +4857,23 @@ function obCoverNote(kind,it,i){
 }
 /* the toggles pass an index into obSug rather than the title, so no title
    ever lands inside an onclick attribute (an apostrophe would break it) */
-function obToggle(kind,i){ var it=obSug&&obSug[kind]&&obSug[kind][i]; if(!it||!ob[kind+'Off']) return; ob[kind+'Off'][it.title]=obOn(kind,it,i); onboarding(obStep); }
-function obToggleMonster(){ var t=OB_MONSTERS[ob.struggle]; if(!t) return; ob.habitsOff[t]=!ob.habitsOff[t]; onboarding(obStep); }
-function obTarget(i,n){ var it=obSug&&obSug.habits[i]; if(!it) return; ob.targets[it.title]=n; onboarding(obStep); }
+function obToggle(kind,i){ var it=obSug&&obSug[kind]&&obSug[kind][i]; if(!it||!ob[kind+'Off']) return; ob[kind+'Off'][it.title]=obOn(kind,it,i); obRefresh(); }
+function obToggleMonster(){ var t=OB_MONSTERS[ob.struggle]; if(!t) return; ob.habitsOff[t]=!ob.habitsOff[t]; obRefresh(); }
+function obTarget(i,n){ var it=obSug&&obSug.habits[i]; if(!it) return; ob.targets[it.title]=n; obRefresh(); }
+/* redraw just the starter set on the plate step, so the text box and the
+   cards above keep their state (and the keyboard stays up on a phone) */
+function obRefresh(){ if($('#obStarter')) obStarterRender(); else onboarding(obStep); }
+/* ---- editing a starter row: rename it, or change a daily's difficulty ---- */
+var obEditing=null;   // 'habits:2' while that row's editor is open
+function obEdKey(kind,it){ return kind+':'+it.title; }
+function obShown(kind,it){ var e=ob.edits[obEdKey(kind,it)]; return (e&&e.title&&e.title.trim())?e.title.trim():it.title; }
+function obEdit(kind,i){
+  var k=kind+':'+i; obEditing=obEditing===k?null:k; obRefresh();
+  var f=$('#obEd'); if(f){ try{ f.focus(); f.select(); }catch(e){} }
+}
+/* typing stores the name without a redraw, so the cursor stays put */
+function obRename(kind,i,v){ var it=obSug&&obSug[kind]&&obSug[kind][i]; if(!it) return; var k=obEdKey(kind,it); (ob.edits[k]=ob.edits[k]||{}).title=String(v).slice(0,80); }
+function obDiff(kind,i,d){ var it=obSug&&obSug[kind]&&obSug[kind][i]; if(!it||!RPG.DIFF[d]) return; var k=obEdKey(kind,it); (ob.edits[k]=ob.edits[k]||{}).diff=d; obRefresh(); }
 function obPick(key,val){ ob[key]=val; onboarding(obStep); }
 function obNext(){
   if(obStep===1){
@@ -3757,24 +4905,6 @@ function obStruggleHint(){
   if(ob.intensity==='calm') return 'Calm has no monsters, so this only tunes the rewards Sage suggests. Pick Classic below to fight it.';
   return 'Sage adds “'+esc(mon)+'” as a bad habit to fight. When you slip, you log it honestly; every clean day builds a streak. It also tunes the rewards Sage suggests.';
 }
-/* The board step. Each plate card keeps its index into obPlate, so a toggle
-   finds it again without putting a title inside an onclick attribute. */
-var obPlate=[];
-function obPlateToggle(i){ var it=obPlate[i]; if(!it||!cap) return; var o=cap.over[it.key]=cap.over[it.key]||{}; o.off=!it.off; onboarding(obStep); }
-function obPlateRow(it,i){
-  var on=!it.off, K=CAP_KIND[it.kind], meta=K[1];
-  if(it.kind==='habit') meta=it.target>=7?'Habit, every day':'Habit, '+it.target+'× a week';
-  if(it.kind==='monster') meta='Bad habit, from level 3';
-  if(it.kind==='main'&&it.steps&&it.steps.length) meta+=', '+it.steps.length+' steps';
-  if(it.due&&(it.kind==='main'||it.kind==='side')) meta+=', '+capDateLabel(it.due);
-  var steps='';
-  if(on&&it.kind==='main'&&it.steps&&it.steps.length){
-    steps='<ol class="obsteps">'+it.steps.slice(0,3).map(function(st){ return '<li>'+esc(st.title)+'</li>'; }).join('')+
-      (it.steps.length>3?'<li class="more">and '+(it.steps.length-3)+' more</li>':'')+'</ol>';
-  }
-  return '<div class="obitem'+(on?' on':'')+'"><button type="button" class="obtog" aria-pressed="'+on+'" onclick="obPlateToggle('+i+')">'+
-    '<span class="obbox">'+svgIcon('check','sm')+'</span><span class="obname">'+esc(it.title)+'</span><span class="obmeta">'+meta+'</span></button>'+steps+'</div>';
-}
 function obGroup(head,sub,rows){
   return '<section class="obgroup"><div class="obghead">'+head+'</div>'+(sub?'<div class="obgsub">'+sub+'</div>':'')+'<div class="oblist">'+rows+'</div></section>';
 }
@@ -3797,11 +4927,43 @@ function obTargets(i,it){
   return '<div class="obchips targets" role="group" aria-label="Times per week">'+vals.map(function(n){ var on=n===cur;
     return '<button type="button" class="chip'+(on?' on':'')+'" aria-pressed="'+on+'" onclick="obTarget('+i+','+n+')">'+(n===7?'daily':n+'x')+'</button>'; }).join('')+'</div>';
 }
+/* One starter row: the tick (drop it), the name, a pencil that opens the
+   editor (rename; difficulty for a daily), and a habit's weekly target.
+   Only `kind` (a constant) and the index go into the onclick handlers. */
 function obRow(kind,i,it,on,meta){
-  return '<div class="obitem'+(on?' on':'')+'">'+
-    '<button type="button" class="obtog" aria-pressed="'+on+'" onclick="obToggle(\''+kind+'\','+i+')">'+
-      '<span class="obbox">'+svgIcon('check','sm')+'</span><span class="obname">'+esc(it.title)+'</span>'+(meta?'<span class="obmeta">'+meta+'</span>':'')+'</button>'+
-    (kind==='habits'&&on?obTargets(i,it):'')+'</div>';
+  var name=obShown(kind,it), editing=obEditing===kind+':'+i;
+  var e=ob.edits[obEdKey(kind,it)]||{}, d=e.diff||it.diff;
+  if(kind==='quests'&&d&&RPG.DIFF[d]) meta=(meta?meta+' · ':'')+RPG.DIFF[d].label;
+  var editor='';
+  if(editing){
+    editor='<div class="obeditor"><input id="obEd" maxlength="80" value="'+esc(name)+'" aria-label="Name" '+
+      'oninput="obRename(\''+kind+'\','+i+',this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();obEdit(\''+kind+'\','+i+')}">'+
+      (kind==='quests'?'<div class="obchips" role="group" aria-label="Difficulty">'+Object.keys(RPG.DIFF).map(function(k){ var o=k===(d||'normal');
+        return '<button type="button" class="chip'+(o?' on':'')+'" aria-pressed="'+o+'" onclick="obDiff(\''+kind+'\','+i+',\''+k+'\')">'+RPG.DIFF[k].label+'</button>'; }).join('')+'</div>':'')+
+      '<button type="button" class="btn small go" onclick="obEdit(\''+kind+'\','+i+')">Done</button></div>';
+  }
+  return '<div class="obitem'+(on?' on':'')+(editing?' editing':'')+'">'+
+    '<div class="obrowline"><button type="button" class="obtog" aria-pressed="'+on+'" onclick="obToggle(\''+kind+'\','+i+')">'+
+      '<span class="obbox">'+svgIcon('check','sm')+'</span><span class="obname">'+esc(name)+'</span>'+(meta?'<span class="obmeta">'+meta+'</span>':'')+'</button>'+
+    '<button type="button" class="btn ghost small obedit" aria-label="Rename or change '+esc(name)+'" aria-expanded="'+editing+'" onclick="obEdit(\''+kind+'\','+i+')">'+svgIcon('pencil','sm')+'</button></div>'+
+    editor+(kind==='habits'&&on?obTargets(i,it):'')+'</div>';
+}
+/* the starter set, drawn into #obStarter on the plate step by capRender */
+function obStarterHtml(){
+  var mon=OB_MONSTERS[ob.struggle], calm=ob.intensity==='calm';
+  return obGroup('🌱 Starter set','A few basics so day one is not empty. Untick or rename any of them.',
+    '<div class="obsub">Habits</div><div class="oblist">'+obSug.habits.map(function(it,i){ return obRow('habits',i,it,obOn('habits',it,i),obCoverNote('habits',it,i)); }).join('')+'</div>'+
+    (mon&&!calm?'<div class="obsub">Bad habit to fight</div><div class="oblist"><div class="obitem'+(ob.habitsOff[mon]?'':' on')+'"><div class="obrowline">'+
+      '<button type="button" class="obtog" aria-pressed="'+!ob.habitsOff[mon]+'" onclick="obToggleMonster()">'+
+      '<span class="obbox">'+svgIcon('check','sm')+'</span><span class="obname">'+esc(mon)+'</span><span class="obmeta">from level 3</span></button></div></div></div>':'')+
+    '<div class="obsub">Daily quests</div><div class="oblist">'+obSug.quests.map(function(it,i){ return obRow('quests',i,it,obOn('quests',it,i),obCoverNote('quests',it,i)||(it.recurring?'Daily':'')); }).join('')+'</div>');
+}
+function obStarterRender(){
+  var el=$('#obStarter'); if(!el||!obSug) return;
+  /* a starter habit or daily in a life area the plate already covers starts
+     off (obCovers): recomputed from the cards on every redraw */
+  obCoverFrom(cap?(cap.items||[]):[], obSug.skills);
+  el.innerHTML=obStarterHtml();
 }
 function obThemesHtml(){
   return '<div class="obthemes">'+Object.keys(THEMES).map(function(k){ var t=THEMES[k];
@@ -3829,40 +4991,21 @@ function onboarding(step){
     body=obQ('How much time can you give your goals on a normal day?',obChips('minutes',OB_MINUTES),OB_MINUTE_HINT[ob.minutes]||'')+
       obQ('What gets in your way the most?',obChips('struggle',OB_STRUGGLES),obStruggleHint())+
       obQ('How much game do you want?',obModes(),'You can change this any time in Settings.');
-  } else if(s===3){
-    obSug=obSuggest();
-    title='What is on your plate?'; copy='Tap a pack, or type your tasks one at a time and press Enter. Sage turns them into quests.';
-    body=capBody('wizard');
   } else {
+    /* The whole board on one step: the plate (type a task, tap a pack) on
+       the left, every card on the right, the starter set included. On a
+       phone the two columns stack (.obsplit in styles.css; .obplate is an older, unrelated rule). */
     obSug=obSuggest();
-    title='Your board'; copy='Everything Sage will set up, grouped by where it came from. Untick anything you do not want.';
-    obPlate=capBuild(obSug.skills);
-    obCoverFrom(obPlate,obSug.skills);
-    var calm=ob.intensity==='calm', groups=[], byPack={}, own=[];
-    obPlate.forEach(function(it,i){
-      if(it.pack){
-        var g=byPack[it.packIndex];
-        if(!g){ g=byPack[it.packIndex]={pack:it.pack,pi:it.packIndex,rows:''}; groups.push(g); }
-        g.rows+=obPlateRow(it,i);
-      } else own.push(obPlateRow(it,i));
-    });
-    body=groups.map(function(g){
-      var pk=RPG.packById(g.pack), pm=cap.packs[g.pi]||{};
-      return obGroup(pk.icon+' '+esc(pk.name)+(pm.name?' <span class="obgname">'+esc(pm.name)+'</span>':''),'From the pack you picked',g.rows);
-    }).join('')+
-      (own.length?obGroup('✍️ Your own tasks','What you typed or said',own.join('')):'')+
-      obGroup('🌱 Starter set','A few basics so day one is not empty',
-        '<div class="obsub">Habits</div>'+obSug.habits.map(function(it,i){ return obRow('habits',i,it,obOn('habits',it,i),obCoverNote('habits',it,i)); }).join('')+
-        (mon&&!calm?'<div class="obsub">Bad habit to fight</div><div class="obitem'+(ob.habitsOff[mon]?'':' on')+'">'+
-          '<button type="button" class="obtog" aria-pressed="'+!ob.habitsOff[mon]+'" onclick="obToggleMonster()">'+
-          '<span class="obbox">'+svgIcon('check','sm')+'</span><span class="obname">'+esc(mon)+'</span><span class="obmeta">from level 3</span></button></div>':'')+
-        '<div class="obsub">Daily quests</div>'+obSug.quests.map(function(it,i){ return obRow('quests',i,it,obOn('quests',it,i),obCoverNote('quests',it,i)||(it.recurring?'daily':'')); }).join(''));
+    title='What is on your plate?'; copy='Type your tasks or tap a pack. Everything ticked goes on your board.';
+    body='<div class="obsplit"><div class="obpin">'+capBody('wizard')+'</div>'+
+      '<div class="obpout"><div class="capmeta"><span id="capCount" aria-live="polite"></span></div>'+
+      '<div id="capList" class="caplist"></div><div id="obStarter"></div></div></div>';
   }
   if(s===OB_STEPS){
     nav='<button class="btn go wide" id="obStart" onclick="createHero()">Start my adventure</button>'+
       '<div class="obnav"><button type="button" class="btn ghost" onclick="obBack()">'+svgIcon('chevron-left','sm')+' Back</button></div>';
   } else {
-    nav='<button class="btn go wide" id="obNext" onclick="obNext()">'+(s===3?'Build my board':'Continue')+'</button>'+
+    nav='<button class="btn go wide" id="obNext" onclick="obNext()">Continue</button>'+
       /* step 1 only: a returning player signs in instead of making a hero */
       (s===1&&authAvailable()?'<div class="obnav obacct"><button type="button" class="btn ghost" onclick="openAuth(\'signin\',\'wizard\')">I already have an account</button></div>':'')+
       (s>1?'<div class="obnav"><button type="button" class="btn ghost" onclick="obBack()">'+svgIcon('chevron-left','sm')+' Back</button>'+
@@ -3894,6 +5037,7 @@ function obNameCheck(){
    add): editing the arrays here directly would skip the bookkeeping those
    actions do. */
 function createHero(){
+  obKeepPack();   // a pack form still open on the plate step is kept, not dropped
   obSync();
   var inp=$('#obName');
   var raw=((inp?inp.value:ob.name)||'').trim();
@@ -3907,10 +5051,17 @@ function createHero(){
   state=RPG.seedPreset(RPG.newState(n,ob.avatar||'🧙'), paths);
   var L=obLists(state);
   L.habits.forEach(function(it,i){
-    if(!obOn('habits',it,i)) A.deleteHabit(state,it.id);
-    else if(ob.targets[it.title]) A.editHabit(state,it.id,{target:ob.targets[it.title]});
+    if(!obOn('habits',it,i)){ A.deleteHabit(state,it.id); return; }
+    var e=ob.edits['habits:'+it.title]||{}, o={};
+    if(ob.targets[it.title]) o.target=ob.targets[it.title];
+    if(e.title && e.title.trim()) o.title=e.title;
+    if(o.target||o.title) A.editHabit(state,it.id,o);
   });
-  L.quests.forEach(function(it,i){ if(!obOn('quests',it,i)) A.deleteQuest(state,it.id); });
+  L.quests.forEach(function(it,i){
+    if(!obOn('quests',it,i)){ A.deleteQuest(state,it.id); return; }
+    var e=ob.edits['quests:'+it.title];
+    if(e) A.editQuest(state,it.id,{title:e.title,diff:e.diff});   // editQuest ignores an empty title or an unknown difficulty
+  });
   /* The path's rewards all stay on the shelf. Nobody picks them here any
      more: the Market is closed on day one and opens with them already in it. */
   A.setIntensity(state, ob.intensity||'classic');
@@ -3937,7 +5088,7 @@ function createHero(){
   /* the Rewards screen and the Daily Draft read this; keep exactly this shape */
   state.settings.onboard={paths:paths.slice(),struggle:ob.struggle,minutes:ob.minutes};
   if(ob.theme&&THEMES[ob.theme]) state.settings.theme=ob.theme;
-  pickedAv=null; pickedTheme=null; pickedPaths=['general']; ob=obFresh(); obStep=1; obSug=null;
+  pickedAv=null; pickedTheme=null; pickedPaths=['general']; ob=obFresh(); obStep=1; obSug=null; obEditing=null;
   hudPrev=null;
   RPG.addLog(state,'🎮','A new adventure begins. Welcome, '+n+'!');
   persist(); applyTheme(); closeModal(); render(); confetti();
@@ -4008,7 +5159,7 @@ var CAP_DIFFS=['easy','normal','hard','epic'];
 /* lines: tasks already added with Enter (or the Add button); text: what is
    still in the box; pick: the chip whose option list is open, {key,what};
    note: the "pack added" line, {pi,n,name} */
-function capFresh(){ return {text:'',lines:[],over:{},packs:[],packForm:null,items:[],rec:null,base:'',seen:{},pick:null,note:null}; }
+function capFresh(){ return {text:'',lines:[],over:{},packs:[],packForm:null,items:[],rec:null,base:'',seen:{},pick:null,note:null,editing:null}; }
 /* Calm has no monsters, so a "stop doomscrolling" is offered as a plain quest
    instead. Reads the wizard's pick when there is no hero yet. */
 function capCalm(){ return state ? state.settings.intensity==='calm' : (ob.intensity==='calm'); }
@@ -4017,12 +5168,20 @@ function capSkills(){ return state ? state.skills : ((obSug&&obSug.skills)||[]);
 function capMicOk(){ return !!(window.SpeechRecognition||window.webkitSpeechRecognition); }
 function capHas(o,k){ return Object.prototype.hasOwnProperty.call(o,k); }
 function capApply(it,o,skills,now){
+  /* a rename from the card (capRename); the key stays the original text */
+  if(capHas(o,'title') && String(o.title).trim()) it.title=String(o.title).trim().slice(0,80);
   if(o.diff && RPG.DIFF[o.diff]) it.diff=o.diff;
   if(capHas(o,'area')){ it.skillId=null; skills.forEach(function(k){ if(k.name===o.area) it.skillId=k.id; }); }
   if(o.target && it.kind==='habit') it.target=o.target;
   /* a pack's main quest takes its date from the pack (capPackDate re-plans
      its steps); any other dated card takes the date set on its chip */
   if(capHas(o,'due') && (it.kind==='side'||(it.kind==='main'&&!it.pack))) RPG.captureDue(it,o.due,now);
+  /* Suggested steps are opt-in: a main quest arrives alone and its card
+     offers "Add n suggested steps" (o.steps, set by capSteps). The engine
+     only builds steps it is handed, so an empty list here means none are
+     created. it.suggested keeps the list for the card to offer. The steps
+     never carry a date (RPG pdSteps). */
+  if(it.kind==='main' && it.steps && it.steps.length){ it.suggested=it.steps; if(!o.steps) it.steps=[]; }
   it.off=!!o.off;
 }
 /* The cards for the current text, packs and corrections, against a given set
@@ -4086,8 +5245,7 @@ function capCard(it,i){
     picker='<div class="cappick" role="group" aria-label="Choose">'+opts.map(function(o,j){ var on=String(o[0])===String(cur);
       return '<button type="button" class="'+(on?'on':'')+'" aria-pressed="'+on+'" onclick="capPickSet('+i+',\''+open+'\','+j+')">'+o[1]+'</button>'; }).join('')+'</div>';
   }
-  if(it.kind==='main' && it.steps && it.steps.length)
-    extra='<div class="capsteps">'+it.steps.length+' step'+(it.steps.length===1?'':'s')+', first: '+esc(it.steps[0].title)+(it.note?' · '+esc(it.note):'')+'</div>';
+  if(it.kind==='main' && it.suggested && it.suggested.length) extra=capStepsOffer(it,'capSteps('+i+')');
   if(it.kind==='monster' && !sysOn('stakes'))
     extra='<div class="capsteps">Stays out of sight until monsters appear at level 3</div>';
   /* .new plays the slide-in once per card: the list is redrawn on every
@@ -4096,7 +5254,12 @@ function capCard(it,i){
   var fresh=!cap.seen[it.key]; cap.seen[it.key]=1;
   return '<div class="capcard'+(it.off?' off':'')+(fresh?' new':'')+'" data-i="'+i+'">'+
     '<button type="button" class="capbox" data-w="box" aria-pressed="'+(!it.off)+'" aria-label="Include: '+esc(it.title)+'" onclick="capToggle('+i+')">'+svgIcon('check','sm')+'</button>'+
-    '<div class="grow"><div class="captitle">'+esc(it.title)+'</div><div class="capchips">'+chips+'</div>'+picker+extra+'</div></div>';
+    /* the name is a button that turns into a text box: rename in place */
+    '<div class="grow">'+(cap.editing===i
+      ?'<input class="captitlein" id="capTitleIn" maxlength="80" value="'+esc(it.title)+'" aria-label="Name" '+
+        'onkeydown="if(event.key===\'Enter\'){event.preventDefault();capRename('+i+',this.value)}else if(event.key===\'Escape\'){event.stopPropagation();cap.editing=null;capRender()}" onblur="capRename('+i+',this.value)">'
+      :'<div class="captitle" role="button" tabindex="0" title="Rename" onclick="capEditTitle('+i+')" onkeydown="if(event.key===\'Enter\'){event.preventDefault();capEditTitle('+i+')}">'+esc(it.title)+svgIcon('pencil','sm')+'</div>')+
+    '<div class="capchips">'+chips+'</div>'+picker+extra+'</div></div>';
 }
 /* The choices behind each chip, as [value, label]. Labels can hold a life
    area's own name, which is why they are escaped. */
@@ -4149,6 +5312,7 @@ function capRender(){
   var foot=$('#capFoot');
   if(foot) foot.innerHTML='<button class="btn go wide" id="capGo"'+(n?'':' disabled')+' onclick="capAdd()">'+(n?'Add '+n+' to my board':'Nothing to add yet')+'</button>';
   var cnt=$('#capCount'); if(cnt) cnt.textContent=n?n+' on the list':'';
+  if(!state && $('#obStarter')) obStarterRender();
 }
 function capRefocus(i,what){
   var el=document.querySelector('#capList [data-i="'+i+'"] [data-w="'+what+'"]');
@@ -4216,6 +5380,33 @@ function capOver(i){
   return {it:it, o:(cap.over[it.key]=cap.over[it.key]||{})};
 }
 function capToggle(i){ var x=capOver(i); if(!x) return; x.o.off=!x.it.off; capRender(); capRefocus(i,'box'); }
+/* rename a card in place: the name becomes a text box (capCard) and the
+   new name is kept as an override (o.title, applied by capApply) */
+function capEditTitle(i){
+  if(!cap) return; cap.editing=i; capRender();
+  var f=$('#capTitleIn'); if(f){ try{ f.focus(); f.select(); }catch(e){} }
+}
+function capRename(i,v){
+  if(!cap || cap.editing!==i) return;   // Enter already saved it; the blur that follows does nothing
+  var x=capOver(i); cap.editing=null;
+  v=String(v||'').trim();
+  if(x && v && v!==x.it.title) x.o.title=v.slice(0,80);
+  capRender();
+}
+/* add or drop a main quest's suggested steps (see capApply) */
+function capSteps(i){ var x=capOver(i); if(!x) return; x.o.steps=!(x.it.steps&&x.it.steps.length); capRender(); }
+/* The offer on a main quest card, shared by the capture sheet and the
+   wizard's board: off, one line to add the steps; on, the first three and a
+   line to drop them. `act` is the onclick, built from a card index only. */
+function capStepsOffer(it,act){
+  var n=it.suggested.length, on=!!(it.steps&&it.steps.length), s=n===1?'':'s';
+  return '<div class="capstepsoffer'+(on?' on':'')+'">'+
+    '<button type="button" class="btn small ghost" aria-pressed="'+on+'" onclick="'+act+'">'+
+      (on?svgIcon('check','sm')+' Adding '+n+' suggested step'+s:svgIcon('plus','sm')+' Add '+n+' suggested step'+s)+'</button>'+
+    (on?'<ol class="obsteps">'+it.suggested.slice(0,3).map(function(st){ return '<li>'+esc(st.title)+'</li>'; }).join('')+
+      (n>3?'<li class="more">and '+(n-3)+' more</li>':'')+'</ol>':'<span class="hint">Optional, with no dates</span>')+
+  '</div>';
+}
 function capCycle(i,what){
   var x=capOver(i); if(!x) return;
   var it=x.it, o=x.o;
@@ -4369,8 +5560,8 @@ function capBody(where){
       return '<button type="button" class="cappack" onclick="capPack(\''+pk.id+'\')" title="'+esc(pk.blurb)+'"><span aria-hidden="true">'+pk.icon+'</span>'+esc(pk.name)+'</button>';
     }).join('')+'</div>'+
     '<div id="capPackForm"></div><div id="capNote" aria-live="polite"></div>'+
-    '<div class="capmeta"><span id="capCount" aria-live="polite"></span></div>'+
-    '<div id="capList" class="caplist"></div>'+
+    /* the wizard draws the count and the list itself, in its right-hand column */
+    (where==='wizard'?'':'<div class="capmeta"><span id="capCount" aria-live="polite"></span></div><div id="capList" class="caplist"></div>')+
     (sheet?'<div id="capFoot" class="capfoot"></div>':'');
 }
 function openCapture(){
@@ -4652,10 +5843,14 @@ function ladderPanel(){
   }).join('');
   return '<div class="panel ladder"><h3>What opens as you climb</h3>'+rows+'</div>';
 }
+/* Sage names the week ("The Steady Climb") in one bold line over the review.
+   The chronicle's sentences (days active, XP, focus, best day) stay out: the
+   rings and charts on this screen already show every one of those numbers.
+   RPG.chronicle still writes them, so a test or a future screen can use them. */
 function chroniclePanel(){
   var c=RPG.chronicle(state);
-  return '<div class="chron"><div class="chk"><span aria-hidden="true">🦉</span> Sage’s chronicle</div>'+
-    '<div class="cht">'+esc(c.title)+'</div>'+c.lines.map(function(l){ return '<p>'+esc(l)+'</p>'; }).join('')+'</div>';
+  if(!c.days) return '';   // a week with nothing in it needs no name (a new hero's first day)
+  return '<div class="chron"><div class="cht"><span aria-hidden="true">🦉</span> '+esc(c.title)+'</div></div>';
 }
 /* Sage's pick for the weekly boss, shown on the empty boss strip */
 function bossPick(){
@@ -5070,7 +6265,9 @@ function introPlay(returning, then){
 function boot(){ drawArt(); applyTheme(); var rec=handleRecoveryHash(); if(state){ seenDay=state.lastSeenDay; navAnim=true; render(); checkFocus(); if(!rec) cloudBootPull(); mascotMoodSync(); mascotDailyGreet(); if(!rec) introPlay(true); } else { renderHUDShell(); if(!rec) introPlay(false, function(acct){ if(acct) openAuth('signin','wizard'); else onboarding(); }); } }
 function renderHUDShell(){ $('#hud').innerHTML='<div class="avatar">❔</div><div class="who"><div class="name">…</div></div><div></div>'; $('#tabs').innerHTML=''; $('#skillsRow').innerHTML=''; $('#view').innerHTML=''; }
 
-setInterval(function(){ if(state){ checkFocus(); if(state.lastSeenDay!==RPG.todayKey()){ render(); } } }, 1000);
+/* four times a second, so the countdown's seconds turn over on time (and in
+   step with the floating timer, which repaints ten times a second) */
+setInterval(function(){ if(state){ checkFocus(); if(state.lastSeenDay!==RPG.todayKey()){ render(); } } }, 250);
 setInterval(function(){ if(state) checkReminders(); }, 30000);
 var lastVisPull=0;
 document.addEventListener('visibilitychange', function(){
