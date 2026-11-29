@@ -35,6 +35,29 @@
   var BREAK_HP = 3;               // completing a pomodoro break heals a little
   var FOCUS_MIN_PAY = 5;          // sessions under 5 worked minutes pay nothing
   var FOCUS_MAX_PAY_MIN = 240;    // cap payout at 4h per session
+  /* The gold mine (see mine() below): every 300 focus minutes, 5 hours, digs
+     one gold ingot out of the vein, and every 10 ingots fill a chest. 300
+     matches the "Deep Diver" achievement (5h of focus). Lower it and ingots
+     come faster for everyone, existing saves included, because the mine is
+     read from lifetime focus, never stored. */
+  /* The daily focus goal: minutes of focus to reach each day (0 turns it
+     off), and the choices the Focus screen offers. A new hero starts at an
+     hour. Reaching it on days in a row builds the focus streak (counters
+     focusGoalDay / focusGoalStreak / focusGoalBest, kept up to date when a
+     session is collected; see markFocusGoal). It pays nothing extra: the
+     minutes already paid. */
+  var FOCUS_GOAL_DEFAULT = 60, FOCUS_GOALS = [0, 30, 60, 90, 120, 180, 240];
+  var MINE_MIN_PER_INGOT = 300, MINE_INGOTS_PER_CHEST = 10;
+  /* What filling the vault earns: a better pickaxe at each step (the miner
+     on the timer swings it, in its colour, drawn in art.js), and at 10, 50
+     and 100 gold bars an achievement, which can become the hero's title.
+     at = gold bars in the vault. Add a step anywhere; ids must have a colour
+     in art.js PICK_COLORS or the pick stays iron. */
+  var MINE_PICKS = [
+    { at: 0, id: 'iron', name: 'Iron pickaxe' }, { at: 2, id: 'gold', name: 'Gold pickaxe' },
+    { at: 5, id: 'emerald', name: 'Emerald pickaxe' }, { at: 10, id: 'diamond', name: 'Diamond pickaxe' },
+    { at: 25, id: 'ruby', name: 'Ruby pickaxe' }, { at: 50, id: 'obsidian', name: 'Obsidian pickaxe' },
+    { at: 100, id: 'star', name: 'Starmetal pickaxe' }];
   var MAX_HP = 100;
   var MAX_SKILLS = 12;            // life-area cap - keeps the board focused
   /* ---------- defeat / Last Stand ----------
@@ -119,6 +142,10 @@
     { id: 'streak_30',   icon: '🌋', name: 'Unstoppable',     desc: '30-day streak',                 cond: function (s) { return s.hero.streak >= 30; } },
     { id: 'focus_5h',    icon: '⏳', name: 'Deep Diver',      desc: '5 hours of focus time',         cond: function (s) { return s.counters.focusMin >= 300; } },
     { id: 'focus_25h',   icon: '🧠', name: 'Monk Mode',       desc: '25 hours of focus time',        cond: function (s) { return s.counters.focusMin >= 1500; } },
+    /* the gold mine's vault (one gold bar = MINE_MIN_PER_INGOT focus minutes) */
+    { id: 'gold_10',     icon: '⛏️', name: 'Prospector',      desc: 'Fill a chest: 10 gold bars',    cond: function (s) { return s.counters.focusMin >= 10 * MINE_MIN_PER_INGOT; } },
+    { id: 'gold_50',     icon: '🪙', name: 'Gold Baron',      desc: '50 gold bars in the vault',     cond: function (s) { return s.counters.focusMin >= 50 * MINE_MIN_PER_INGOT; } },
+    { id: 'gold_100',    icon: '🐉', name: 'Mountain King',   desc: '100 gold bars in the vault',    cond: function (s) { return s.counters.focusMin >= 100 * MINE_MIN_PER_INGOT; } },
     { id: 'level_5',     icon: '🎖️', name: 'Apprentice',      desc: 'Reach level 5',                 cond: function (s) { return s.hero.level >= 5; } },
     { id: 'level_10',    icon: '🏅', name: 'Double Digits',   desc: 'Reach level 10',                cond: function (s) { return s.hero.level >= 10; } },
     { id: 'level_25',    icon: '👑', name: 'Crowned',         desc: 'Reach level 25',                cond: function (s) { return s.hero.level >= 25; } },
@@ -145,8 +172,8 @@
      load (migrate recomputes it). */
   var TITLE_RANK = ['first_blood', 'journal_7', 'sleep_7', 'spender_10', 'chest_7', 'level_5',
     'quest_25', 'rich_500', 'streak_7', 'focus_5h', 'mended', 'phoenix', 'clean_14', 'boss_1',
-    'level_10', 'skill_master', 'quest_100', 'streak_30', 'focus_25h', 'boss_5', 'skill_sage',
-    'level_25', 'ascend_1', 'legend'];
+    'level_10', 'skill_master', 'quest_100', 'streak_30', 'focus_25h', 'gold_10', 'boss_5', 'skill_sage',
+    'gold_50', 'level_25', 'ascend_1', 'gold_100', 'legend'];
 
   /* ---------- helpers ---------- */
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -414,7 +441,11 @@
   var PD_AREAS = [
     { re: /\b(?:pay|bills?|bank|budget|invoice|tax(?:es)?|rent|spending|savings?|invest\w*|insurance|refund|subscription)\b/i, names: ['money', 'finance'] },
     { re: /\b(?:cv|resume|cover\s+letter|internships?|applications?|interview|linkedin|portfolio|client|meeting|pitch|deploy|bug|feature|launch)\b|r\u00e9sum\u00e9/i, names: ['work', 'craft', 'build', 'code', 'career', 'study', 'mind'] },
-    { re: /\b(?:stud(?:y|ying)|revis\w+|exams?|midterms?|finals|lectures?|course|homework|essay|report|presentation|flashcards?|class|thesis|dissertation|notes|read|reading|learn\w*|chapters?)\b/i, names: ['study', 'mind', 'learning', 'school', 'work', 'craft'] },
+    /* exams and coursework are work for a student: Work first (Study for a
+       hero that has one), never Mind. Reading and learning, the row below,
+       still go to Study or Mind. */
+    { re: /\b(?:stud(?:y|ying)|revis\w+|exams?|midterms?|finals|lectures?|course|homework|flashcards?|class|notes|past\s+papers?)\b/i, names: ['work', 'study', 'school', 'career', 'craft'] },
+    { re: /\b(?:essay|report|presentation|thesis|dissertation|read|reading|learn\w*|chapters?)\b/i, names: ['study', 'mind', 'learning', 'school', 'work', 'craft'] },
     { re: /\b(?:gym|workout|work\s+out|run|jog|walk|stretch\w*|yoga|swim\w*|training|exercise|steps|sport|football|lift\w*|sleep|bed|meal|protein|water|cook|diet|vitamins?)\b/i, names: ['body', 'health', 'fitness', 'nutrition'] },
     { re: /\b(?:friends?|family|mom|mum|dad|parents?|brother|sister|birthday|reach\s+out|coffee\s+with|network\w*|alumni|party)\b/i, names: ['social', 'network', 'audience', 'people'] }
   ];
@@ -450,19 +481,19 @@
   function pdDayDiff(aKey, bKey) {
     return Math.round((new Date(aKey + 'T00:00:00') - new Date(bKey + 'T00:00:00')) / 86400000);
   }
-  /* The steps of a main quest, with dates. With a deadline the steps are spread
-     evenly from tomorrow to the deadline (minus the template's gap), so the
-     plan runs backward from the date the user gave. Without one the steps
-     carry no date. Returns [{title, diff, due}]. */
+  /* The suggested steps of a main quest. They never carry a date: a date
+     on a step the user did not choose filled the Deadlines view with dates
+     nobody set (one tester had 55). Only the main quest keeps a deadline, and
+     only one the user gave. The steps are a suggestion the user opts into
+     (the capture card's "Add suggested steps"). dueKey and now are kept so
+     older callers still work. Returns [{title, diff, due:null}]. */
   function pdSteps(templateId, dueKey, now) {
-    var t = PD_STEPS[templateId] || PD_STEPS.kickoff, n = t.steps.length;
-    var total = dueKey ? Math.max(0, pdDayDiff(dueKey, todayKey(now)) - t.gap) : null;
-    return t.steps.map(function (row, i) {
-      var due = null;
-      if (total != null) due = todayKey(ptAddDays(now, n === 1 ? total : Math.round(total * (i + 1) / n)));
-      return { title: row[0], diff: row[1], due: due };
-    });
+    var t = PD_STEPS[templateId] || PD_STEPS.kickoff;
+    return t.steps.map(function (row) { return { title: row[0], diff: row[1], due: null }; });
   }
+  /* every step title the app can suggest, for clearSuggestedStepDates */
+  var SUGGESTED_STEP_TITLES = {};
+  Object.keys(PD_STEPS).forEach(function (k) { PD_STEPS[k].steps.forEach(function (row) { SUGGESTED_STEP_TITLES[row[0]] = 1; }); });
   function pdTemplate(text) {
     for (var i = 0; i < PD_TEMPLATES.length; i++) if (PD_TEMPLATES[i].re.test(text)) return PD_TEMPLATES[i].id;
     return 'kickoff';
@@ -526,7 +557,7 @@
       var tpl = pdTemplate(title);
       item.due = p.due;
       item.steps = pdSteps(tpl, p.due, now);
-      item.note = p.due && tpl !== 'kickoff' ? 'Planned backward from the date' : 'Starts with a 5-minute step';
+      item.note = '';
     }
     return item;
   }
@@ -597,27 +628,30 @@
       out.push(it);
       return it;
     }
+    /* A pack's main quest gets the date the user typed in its form, or none:
+       the packs used to fall back to "two weeks out", a deadline nobody set. */
     if (id === 'exam') {
-      var examDue = date || todayKey(ptAddDays(now, 14));
-      mk('main', 'Pass the ' + (name ? name + ' exam' : 'exam'), { due: examDue, steps: pdSteps('exam', examDue, now), diff: 'hard',
-        note: date ? 'Planned backward from the date' : 'Planned over two weeks, move the dates if needed' });
-      mk('habit', 'Revise ' + (name || 'for the exam') + ' for 25 minutes', { target: 5 });
+      var examDue = date;
+      /* No revision habit with a set length: how long anyone studies varies
+         too much to prescribe. People log their own time with the Focus
+         timer. The main quest (and so every step, which inherits its area)
+         is tagged Work, through the exam row of PD_AREAS. */
+      mk('main', 'Pass the ' + (name ? name + ' exam' : 'exam'), { due: examDue, steps: pdSteps('exam', examDue, now), diff: 'hard' });
     } else if (id === 'internship') {
-      var applyDue = date || todayKey(ptAddDays(now, 14));
-      mk('main', 'Land an internship', { due: applyDue, steps: pdSteps('apply', applyDue, now), diff: 'hard', note: 'Starts with a 5-minute step' });
+      var applyDue = date;
+      mk('main', 'Land an internship', { due: applyDue, steps: pdSteps('apply', applyDue, now), diff: 'hard' });
       mk('habit', 'Send one application', { target: 5 });
       mk('habit', 'Interview or case practice, 20 minutes', { target: 3 });
     } else if (id === 'essay') {
-      var essayDue = date || todayKey(ptAddDays(now, 7));
-      mk('main', 'Finish the ' + (name || 'essay'), { due: essayDue, steps: pdSteps('essay', essayDue, now), diff: 'hard',
-        note: date ? 'Planned backward from the date' : 'Planned over one week, move the dates if needed' });
+      var essayDue = date;
+      mk('main', 'Finish the ' + (name || 'essay'), { due: essayDue, steps: pdSteps('essay', essayDue, now), diff: 'hard' });
     } else if (id === 'fit') {
-      mk('habit', 'Workout or a 30-minute walk', { target: 3 });
-      mk('habit', 'Stretch for 5 minutes', { target: 7 });
-      mk('side', 'Pick three workout slots for this week', { diff: 'easy', due: todayKey(ptAddDays(now, 1)) });
+      /* one habit: walking and working out are not the same activity */
+      mk('habit', 'Workout', { target: 3 });
+      mk('side', 'Pick three workout slots for this week', { diff: 'easy' });   // no date: the user picks one if they want
     } else if (id === 'project') {
       var proj = name || 'the side project';
-      mk('main', 'Ship ' + proj + ' v1', { diff: 'hard', due: date, note: 'Starts with a 5-minute step', steps: [
+      mk('main', 'Ship ' + proj + ' v1', { diff: 'hard', due: date, steps: [
         { title: 'Write what v1 does in three lines', diff: 'easy', due: null },
         { title: 'List the five smallest steps', diff: 'easy', due: null },
         { title: 'Build the first step', diff: 'hard', due: null },
@@ -724,11 +758,11 @@
       hero: { name: heroName || 'Hero', avatar: avatar || '🧙', title: '', level: 1, xp: 0, coins: 50, hp: MAX_HP, streak: 0, bestStreak: 0, lastActiveDay: null, badges: [], shields: 0, woundedOn: null,
         boons: {}, ascension: 0, buffs: [], frame: '', downed: null },
       skills: defaultSkills(),
-      quests: [], goals: [], habits: [], shop: [],
+      quests: [], goals: [], habits: [], shop: [], folders: [],
       journal: {}, sleep: {}, log: [],
       inventory: { potion: 0 },
       cosmetics: { frames: [] },
-      counters: { quests: 0, focusMin: 0, purchases: 0, chests: 0, bosses: 0, ascensions: 0, mends: 0, deaths: 0, comebacks: 0, daysWon: 0 },
+      counters: { quests: 0, focusMin: 0, purchases: 0, chests: 0, bosses: 0, ascensions: 0, mends: 0, deaths: 0, comebacks: 0, daysWon: 0, focusGoalStreak: 0, focusGoalBest: 0, focusGoalDay: null },
       achievements: [],           // [{id,on}]
       activeFocus: null,
       redemption: null,           // {streak,on} - offer to mend a freshly broken streak
@@ -741,7 +775,7 @@
          onboarding wizard switches it on for a brand-new hero. `got` maps a
          stage id to the day it opened. */
       stage: { on: false, got: {} },
-      settings: { sound: true, theme: 'dungeon', music: 'lofi', musicUrl: '', escalate: true, restDays: [], intensity: 'classic' },
+      settings: { sound: true, theme: 'dungeon', music: 'lofi', musicUrl: '', escalate: true, restDays: [], intensity: 'classic', focusGoal: FOCUS_GOAL_DEFAULT, mineSounds: false },
       lastSeenDay: todayKey()
     };
   }
@@ -756,7 +790,7 @@
     /* every default life area ships with one starter that shows its use case */
     state.habits.push(
       { id: uid(), title: 'Read 20 pages', type: 'good', skillId: mind, streak: 0, lastDoneOn: null, slips: 0, cleanSince: null, history: [], bestClean: 0, target: 7 },
-      { id: uid(), title: 'Workout / walk 30 min', type: 'good', skillId: body, streak: 0, lastDoneOn: null, slips: 0, cleanSince: null, history: [], bestClean: 0, target: 3 },
+      { id: uid(), title: 'Workout', type: 'good', skillId: body, streak: 0, lastDoneOn: null, slips: 0, cleanSince: null, history: [], bestClean: 0, target: 3 },
       { id: uid(), title: 'Reach out to a friend', type: 'good', skillId: social, streak: 0, lastDoneOn: null, slips: 0, cleanSince: null, history: [], bestClean: 0, target: 3 },
       { id: uid(), title: 'Review spending 10 min', type: 'good', skillId: money, streak: 0, lastDoneOn: null, slips: 0, cleanSince: null, history: [], bestClean: 0, target: 1 },
       { id: uid(), title: 'Doomscrolling', type: 'bad', skillId: mind, streak: 0, lastDoneOn: null, slips: 0, cleanSince: todayKey(), history: [], bestClean: 0, target: 7 }
@@ -781,7 +815,7 @@
     { id: 'student', icon: '📚', name: 'Student', blurb: 'Exams, essays, revision and focus sessions.',
       skills: ['Study', 'Body', 'Craft', 'Social', 'Money'],
       quests: [['Plan tomorrow in 10 minutes', 'easy', 0, true], ['Deep work session (50 min)', 'normal', 2, true], ['Review today\'s lecture notes', 'normal', 0, true]],
-      goodHabits: [['Read 20 pages', 0, 7], ['Flashcards / revision', 0, 7], ['Workout / walk 30 min', 1, 3]],
+      goodHabits: [['Read 20 pages', 0, 7], ['Flashcards / revision', 0, 7], ['Workout', 1, 3]],
       badHabits: ['Doomscrolling', 'Late-night YouTube'],
       market: [['Gaming: 1 hour', 60], ['1 episode of a series', 40], ['Night out with friends', 150]] },
     { id: 'athlete', icon: '💪', name: 'Athlete', blurb: 'Training, nutrition, sleep and recovery.',
@@ -793,25 +827,25 @@
     { id: 'founder', icon: '🚀', name: 'Founder', blurb: 'Shipping, outreach, deep work and momentum.',
       skills: ['Mind', 'Body', 'Build', 'Network', 'Money'],
       quests: [['Ship one improvement', 'hard', 2, true], ['Reach out to 3 people', 'normal', 3, true], ['Review metrics for 10 min', 'easy', 4, true]],
-      goodHabits: [['Deep work block', 2, 5], ['Workout / walk 30 min', 1, 4], ['Read / learn 20 min', 0, 7]],
+      goodHabits: [['Deep work block', 2, 5], ['Workout', 1, 4], ['Read / learn 20 min', 0, 7]],
       badHabits: ['Doomscrolling', 'Context-switching'],
       market: [['Gaming: 1 hour', 60], ['Nice dinner out', 120], ['Weekend fully off', 300]] },
     { id: 'coder', icon: '💻', name: 'Coder', blurb: 'Ship code, learn deeper, keep the body running.',
       skills: ['Mind', 'Body', 'Code', 'Social', 'Money'],
       quests: [['Code for 1 focused hour', 'hard', 2, true], ['Solve one practice problem', 'normal', 2, true], ['Read docs / learn 20 min', 'easy', 0, true]],
-      goodHabits: [['Commit something daily', 2, 5], ['Workout / walk 30 min', 1, 4], ['In bed by 23:30', 1, 7]],
+      goodHabits: [['Commit something daily', 2, 5], ['Workout', 1, 4], ['In bed by 23:30', 1, 7]],
       badHabits: ['Doomscrolling', 'Late-night YouTube'],
       market: [['Gaming: 1 hour', 60], ['1 episode of a series', 40], ['New gadget (save up!)', 500]] },
     { id: 'gamer', icon: '🎮', name: 'Gamer', blurb: 'Handle real life first - then game guilt-free.',
       skills: ['Mind', 'Body', 'Work', 'Social', 'Money'],
       quests: [['Clear the day\'s must-do task', 'normal', 2, true], ['Tidy desk / space 10 min', 'easy', 0, true]],
-      goodHabits: [['Workout / walk 30 min', 1, 4], ['In bed by midnight', 0, 7], ['Read 20 pages', 0, 3]],
+      goodHabits: [['Workout', 1, 4], ['In bed by midnight', 0, 7], ['Read 20 pages', 0, 3]],
       badHabits: ['Gaming before work is done', 'Energy drink binge'],
       market: [['Gaming: 1 hour', 40], ['Gaming: full evening', 120], ['New game (save up!)', 600]] },
     { id: 'creative', icon: '🎨', name: 'Creative', blurb: 'Making, publishing and building a body of work.',
       skills: ['Mind', 'Body', 'Craft', 'Audience', 'Money'],
       quests: [['Create for 1 focused hour', 'hard', 2, true], ['Publish / share one thing', 'normal', 3, true], ['Collect one reference / idea', 'easy', 0, true]],
-      goodHabits: [['Make something daily', 2, 7], ['Workout / walk 30 min', 1, 3], ['Read / study craft', 0, 5]],
+      goodHabits: [['Make something daily', 2, 7], ['Workout', 1, 3], ['Read / study craft', 0, 5]],
       badHabits: ['Perfectionism spiral', 'Endless scrolling for "research"'],
       market: [['Gaming: 1 hour', 60], ['Cinema night', 80], ['Buy that art supply (save up)', 250]] }
   ];
@@ -889,6 +923,11 @@
       xp: d.xp || 0, coins: d.coins || 0, hp: d.hp || 0, min: d.min || 0 };
     if (d.sk) e.sk = d.sk;       // life area a focus session belonged to (for the breakdown chart)
     if (d.label) e.label = d.label;
+    /* a focus session's project, for focusByProject: its main quest, the
+       quest it was linked to, and its folder */
+    if (d.goal) e.goal = d.goal;
+    if (d.quest) e.quest = d.quest;
+    if (d.folder) e.folder = d.folder;
     state.log.unshift(e);
     if (state.log.length > 1000) state.log.length = 1000;
   }
@@ -1128,6 +1167,103 @@
   /* ---------- focus breakdown ----------
      Per-day focus minutes, split by the life area each session was tagged to,
      for a stacked "what did I work on" chart. Untagged time bucketed as '__none'. */
+  /* Focus time per project for this calendar week (Monday to Sunday) and
+     this calendar month, from the focus lines in the log. A project is a
+     main quest or a folder. A session counts for its main quest, and for the
+     folder that main quest (or its quest) is in NOW, so filing a main quest
+     later brings its earlier sessions with it. A session picked straight on
+     a folder counts for that folder. Deleted main quests and folders drop
+     out (there is no name left to show). Returns
+     {goals:{id:{week,month}}, folders:{id:{week,month}}, list:[{kind,id,name,week,month}]},
+     the list sorted by this month's time, most first. */
+  /* ---------- the daily focus goal ---------- */
+  /* minutes of focus collected on one day (from the log's focus lines) */
+  function focusMinOn(state, day) {
+    var m = 0;
+    (state.log || []).forEach(function (e) { if (e.day === day) m += e.min || 0; });
+    return m;
+  }
+  function dayBefore(now) { var d = new Date(now || Date.now()); d.setDate(d.getDate() - 1); return todayKey(d); }
+  /* Where today stands. liveMin adds a session still running (capped like
+     its pay), so the ring fills while you work. streak: days in a row the
+     goal was reached, still alive today if yesterday counted; when today's
+     minutes (with the running session) reach the goal, it already shows the
+     streak collecting will make. */
+  function focusGoal(state, liveMin, now) {
+    var goal = (state.settings && state.settings.focusGoal) || 0, c = state.counters || {};
+    var today = todayKey(now ? new Date(now) : new Date()), yest = dayBefore(now);
+    var done = focusMinOn(state, today) + Math.max(0, Math.min(FOCUS_MAX_PAY_MIN, Math.floor(liveMin || 0)));
+    var streak = (c.focusGoalDay === today || c.focusGoalDay === yest) ? (c.focusGoalStreak || 0) : 0;
+    var met = goal > 0 && done >= goal;
+    if (met && c.focusGoalDay !== today) streak = c.focusGoalDay === yest ? streak + 1 : 1;
+    return { on: goal > 0, goal: goal, today: done, left: Math.max(0, goal - done), pct: goal > 0 ? Math.min(1, done / goal) : 0,
+      met: met, streak: streak, best: Math.max(c.focusGoalBest || 0, streak) };
+  }
+  /* After minutes are collected: the first time today's total reaches the
+     goal, the streak grows (or starts again at 1 after a gap). Returns the
+     new streak that moment, else null. */
+  function markFocusGoal(state, now) {
+    var goal = (state.settings && state.settings.focusGoal) || 0, c = state.counters;
+    var today = todayKey(now ? new Date(now) : new Date());
+    if (!goal || c.focusGoalDay === today || focusMinOn(state, today) < goal) return null;
+    c.focusGoalStreak = c.focusGoalDay === dayBefore(now) ? (c.focusGoalStreak || 0) + 1 : 1;
+    c.focusGoalDay = today;
+    c.focusGoalBest = Math.max(c.focusGoalBest || 0, c.focusGoalStreak);
+    return c.focusGoalStreak;
+  }
+
+  /* The gold mine: what lifetime focus has dug up so far. Nothing is stored:
+     it is all worked out from counters.focusMin, which already persists and
+     syncs, so it builds up across days and devices by itself, existing heroes
+     start with the ingots their past hours earned, and it never resets
+     (ascension keeps counters). liveMin adds the minutes of a session still
+     running, capped like the payout, so the vein can fill while you work; a
+     session stopped under 5 minutes banks nothing and the vein drops back.
+     Returns { ingots, chests, loose (ingots not yet in a chest), min (minutes
+     into the current vein), pct (0 to 1), left (minutes to the next ingot),
+     per (minutes per ingot) }. */
+  function mine(state, liveMin) {
+    var live = Math.max(0, Math.min(FOCUS_MAX_PAY_MIN, Math.floor(liveMin || 0)));
+    var total = Math.max(0, Math.floor(((state.counters && state.counters.focusMin) || 0) + live));
+    var ingots = Math.floor(total / MINE_MIN_PER_INGOT), into = total % MINE_MIN_PER_INGOT;
+    /* the pickaxe this many gold bars has earned, and the next one to aim for */
+    var pick = MINE_PICKS[0], next = null;
+    MINE_PICKS.forEach(function (p) { if (ingots >= p.at) pick = p; else if (!next) next = p; });
+    return { ingots: ingots, chests: Math.floor(ingots / MINE_INGOTS_PER_CHEST), loose: ingots % MINE_INGOTS_PER_CHEST,
+      min: into, pct: into / MINE_MIN_PER_INGOT, left: MINE_MIN_PER_INGOT - into, per: MINE_MIN_PER_INGOT,
+      pick: pick, next: next ? { id: next.id, name: next.name, at: next.at, more: next.at - ingots } : null };
+  }
+
+  function focusByProject(state, now) {
+    now = now || new Date();
+    var today = todayKey(now), month = today.slice(0, 7);
+    var dow = (now.getDay() + 6) % 7, wkStart = todayKey(ptAddDays(now, -dow)), wkEnd = todayKey(ptAddDays(now, 6 - dow));
+    var goals = {}, folders = {}, gById = {}, qById = {}, fById = {};
+    (state.goals || []).forEach(function (x) { gById[x.id] = x; });
+    (state.quests || []).forEach(function (x) { qById[x.id] = x; });
+    (state.folders || []).forEach(function (x) { fById[x.id] = x; });
+    (state.log || []).forEach(function (e) {
+      var min = e && e.min;
+      if (!(min > 0) || typeof e.day !== 'string') return;
+      /* a week can straddle two months: a session counts for the week and
+         for its own month, each tested on its own */
+      var inMonth = e.day.slice(0, 7) === month, inWeek = e.day >= wkStart && e.day <= wkEnd;
+      if (!inMonth && !inWeek) return;
+      var g = e.goal && gById[e.goal], q = e.quest && qById[e.quest];
+      var fid = (g && g.folder) || (!g && q && q.folder) || (!g && !q && e.folder) || null;
+      [[g ? g.id : null, goals], [fid && fById[fid] ? fid : null, folders]].forEach(function (p) {
+        if (!p[0]) return;
+        var r = p[1][p[0]] = p[1][p[0]] || { week: 0, month: 0 };
+        if (inMonth) r.month += min;
+        if (inWeek) r.week += min;
+      });
+    });
+    var list = [];
+    Object.keys(goals).forEach(function (id) { list.push({ kind: 'goal', id: id, name: gById[id].title, week: goals[id].week, month: goals[id].month }); });
+    Object.keys(folders).forEach(function (id) { list.push({ kind: 'folder', id: id, name: fById[id].name, week: folders[id].week, month: folders[id].month }); });
+    list.sort(function (a, b) { return (b.month - a.month) || (b.week - a.week); });
+    return { goals: goals, folders: folders, list: list, weekStart: wkStart };
+  }
   function focusByDay(state, span) {
     span = span || 7;
     var days = [], per = {}, used = {};
@@ -1268,8 +1404,8 @@
     var ins = insights(state);
     var suggestion;
     if (worstMonster && worstN >= 2) suggestion = 'Your toughest monster this week was “' + worstMonster + '” (' + worstN + ' slips). Make beating it your weekly boss.';
-    else if (ins.bestSleep) suggestion = 'You feel best around ' + ins.bestSleep.toFixed(1) + 'h of sleep - protect that this week.';
-    else if (w.tot.focusMin < 120) suggestion = 'Only ' + Math.round(w.tot.focusMin) + ' min of focus this week - book two deep-work blocks.';
+    else if (ins.bestSleep) suggestion = 'You feel best around ' + ins.bestSleep.toFixed(1) + 'h of sleep. Protect that this week.';
+    else if (w.tot.focusMin < 120) suggestion = (w.tot.focusMin >= 1 ? 'Only ' + Math.round(w.tot.focusMin) + ' min of focus this week.' : 'No focus session yet this week.') + ' Book two deep-work blocks.';
     else suggestion = 'Strong week. Name a weekly boss and keep the streak alive.';
     return { week: w, bestDay: bestDay, bestXp: Math.max(0, bestXp), worstMonster: worstMonster, worstN: worstN, insights: ins, suggestion: suggestion };
   }
@@ -1550,6 +1686,8 @@
       var q = { id: uid(), title: o.title.trim(), diff: DIFF[o.diff] ? o.diff : 'normal',
         skillId: o.skillId || null, due: o.due || null, recurring: !!o.recurring, days: days,
         main: o.main || null, doneOn: null, createdOn: todayKey() };
+      var qf = folderOk(state, o.folder);
+      if (qf && !q.main) q.folder = qf;   // a step lives in its main quest, never in a folder of its own
       state.quests.push(q);
       return q;
     },
@@ -1590,8 +1728,53 @@
 
     addGoal: function (state, o) {
       var g = { id: uid(), title: o.title.trim(), note: o.note || '', doneOn: null, createdOn: todayKey() };
+      var gf = folderOk(state, o.folder);
+      if (gf) g.folder = gf;
       state.goals.push(g);
       return g;
+    },
+
+    /* ---------- folders ----------
+       Folders are the user's own groups for quests: a side quest, a daily or
+       a main quest (with its steps) can sit in one. state.folders holds
+       {id, name, open}; an item points to its folder with .folder. Deleting a
+       folder never deletes quests: they go back to their usual section.
+       `open` is whether the folder is unfolded on the Quests tab, saved so it
+       stays as left on every device. */
+    addFolder: function (state, name) {
+      name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, FOLDER_NAME_MAX);
+      if (!name) return null;
+      if (!Array.isArray(state.folders)) state.folders = [];
+      var f = { id: uid(), name: name, open: true };
+      state.folders.push(f);
+      return f;
+    },
+    renameFolder: function (state, id, name) {
+      var f = (state.folders || []).find(function (x) { return x.id === id; });
+      name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, FOLDER_NAME_MAX);
+      if (!f || !name) return null;
+      f.name = name;
+      return f;
+    },
+    deleteFolder: function (state, id) {
+      var before = (state.folders || []).length;
+      state.folders = (state.folders || []).filter(function (x) { return x.id !== id; });
+      state.quests.concat(state.goals).forEach(function (x) { if (x.folder === id) x.folder = null; });
+      return state.folders.length < before;
+    },
+    toggleFolder: function (state, id, open) {
+      var f = (state.folders || []).find(function (x) { return x.id === id; });
+      if (f) f.open = !!open;
+      return f || null;
+    },
+    /* put a quest ('quest') or a main quest ('goal') in a folder, or take it
+       out with folderId null. A step cannot be filed on its own. */
+    setFolder: function (state, kind, itemId, folderId) {
+      var list = kind === 'goal' ? state.goals : state.quests;
+      var it = list.find(function (x) { return x.id === itemId; });
+      if (!it || (kind !== 'goal' && it.main)) return null;
+      it.folder = folderId == null ? null : folderOk(state, folderId);
+      return it;
     },
 
     goalProgress: function (state, goalId) {
@@ -1609,8 +1792,10 @@
     },
 
     deleteGoal: function (state, id) {
+      var gone = state.goals.find(function (g) { return g.id === id; });
       state.goals = state.goals.filter(function (g) { return g.id !== id; });
-      state.quests.forEach(function (q) { if (q.main === id) q.main = null; });
+      /* the steps become side quests, in the folder their main quest was in */
+      state.quests.forEach(function (q) { if (q.main === id) { q.main = null; if (gone && gone.folder) q.folder = gone.folder; } });
     },
 
     editGoal: function (state, id, o) {
@@ -1659,6 +1844,7 @@
       var q = state.quests.find(function (x) { return x.id === id; });
       if (!q || q.recurring || q.doneOn) return null;
       var g = { id: uid(), title: q.title, note: '', doneOn: null, createdOn: todayKey() };
+      if (q.folder) g.folder = q.folder;   // promoted, it stays in its folder
       state.goals.push(g);
       state.quests = state.quests.filter(function (x) { return x.id !== id; });
       addLog(state, '⬆️', 'Side quest promoted to MAIN QUEST: ' + q.title);
@@ -1750,7 +1936,7 @@
       var now = o.now || Date.now();
       state.activeFocus = { work: work, brk: brk, phase: 'work', phaseEnd: now + work * 60000,
         workedMs: 0, cycles: 0, skillId: o.skillId || null, goalId: o.goalId || null,
-        questId: o.questId || null,
+        questId: o.questId || null, folderId: o.folderId || null,
         label: (o.label || '').trim(), startedAt: new Date(now).toISOString(),
         pausedAt: null, awaitingBreak: false };
       return state.activeFocus;
@@ -1831,19 +2017,68 @@
       }
       state.counters.focusMin += paid;
       var res = grant(state, { xp: Math.round(paid * FOCUS_XP_PER_MIN), coins: Math.round(paid * FOCUS_COIN_PER_MIN) }, skillId);
-      /* deep work attached to a main quest banks invested time on it */
-      if (f.goalId) {
-        var g = state.goals.find(function (x) { return x.id === f.goalId && !x.doneOn; });
-        if (g) { g.focusMin = (g.focusMin || 0) + paid; res.goalTitle = g.title; }
-      }
-      /* ...and the same for a linked side quest */
-      if (f.questId) {
-        var lq = state.quests.find(function (x) { return x.id === f.questId; });
-        if (lq) { lq.focusMin = (lq.focusMin || 0) + paid; res.questTitle = lq.title; }
-      }
-      addLog(state, '⏳', 'Focus session: ' + paid + ' min' + (label ? ' - ' + label : ''), { xp: res.xp, coins: res.coins, min: paid, sk: skillId, label: label });
+      /* The session's project: the main quest it was for (a step counts for
+         its main quest), else the folder it was for. Each log line records
+         it, which is what focusByProject adds up per week and per month. */
+      var lq = f.questId ? state.quests.find(function (x) { return x.id === f.questId; }) : null;
+      var goalId = f.goalId || (lq && lq.main) || null;
+      var g = goalId ? state.goals.find(function (x) { return x.id === goalId; }) : null;
+      /* deep work on a main quest (or one of its steps) banks invested time on it */
+      if (g && !g.doneOn) { g.focusMin = (g.focusMin || 0) + paid; res.goalTitle = g.title; }
+      /* ...and the same for a linked quest */
+      if (lq) { lq.focusMin = (lq.focusMin || 0) + paid; res.questTitle = lq.title; }
+      var extra = { xp: res.xp, coins: res.coins, min: paid, sk: skillId, label: label };
+      if (g) extra.goal = g.id;
+      if (lq) extra.quest = lq.id;
+      var folder = f.folderId || (g && g.folder) || (lq && lq.folder) || null;
+      if (folder) extra.folder = folder;
+      addLog(state, '⏳', 'Focus session: ' + paid + ' min' + (label ? ' - ' + label : ''), extra);
       res.minutes = paid;
+      /* did these minutes reach today's focus goal? (the UI celebrates it) */
+      var streakNow = markFocusGoal(state, now);
+      if (streakNow) res.dayGoal = { streak: streakNow, goal: state.settings.focusGoal };
       return res;
+    },
+
+    /* Switch what a running session is for, without stopping the timer. The
+       minutes worked so far are collected for the old task exactly as Stop &
+       collect would (same pay, log line and project totals), then the session
+       carries on for the new task: same phase, same countdown, same cycle.
+       Under FOCUS_MIN_PAY worked minutes nothing is collected and the time
+       simply moves to the new task, so a quick change of mind loses nothing.
+       After a collect, workedMs is set to minus the part of the current work
+       phase already run, so focusWorkedMs() reads 0 right now and counts on
+       from there; when the phase ends, tickFocus adds the whole phase and the
+       sum is exactly the part worked after the switch. o: { skillId, goalId,
+       questId, folderId, label }. Returns { collected: stopFocus result or
+       null } or null when no session runs. */
+    switchFocus: function (state, o, now) {
+      var f = state.activeFocus;
+      if (!f) return null;
+      now = now || Date.now();
+      o = o || {};
+      var next = { skillId: o.skillId || null, goalId: o.goalId || null, questId: o.questId || null,
+        folderId: o.folderId || null, label: String(o.label || '').trim() };
+      var collected = null;
+      if (Math.floor(actions.focusWorkedMs(state, now) / 60000) >= FOCUS_MIN_PAY) {
+        var keep = {}; for (var k in f) keep[k] = f[k];
+        collected = actions.stopFocus(state, now);      // pays, logs, clears activeFocus
+        var at = keep.pausedAt || now;
+        var run = (keep.phase === 'work' && !keep.awaitingBreak) ? clamp(keep.work * 60000 - (keep.phaseEnd - at), 0, keep.work * 60000) : 0;
+        keep.workedMs = -run;
+        state.activeFocus = keep;
+      }
+      var cur = state.activeFocus;
+      for (var key in next) cur[key] = next[key];
+      return { collected: collected };
+    },
+
+    /* the daily focus goal, in minutes (0 turns it off) */
+    setFocusGoal: function (state, min) {
+      var v = Math.round(Number(min));
+      if (!isFinite(v) || v < 0 || v > 600) return null;
+      state.settings.focusGoal = v;
+      return v;
     },
 
     /* skip the rest of a break */
@@ -2079,6 +2314,24 @@
        An item whose title already exists in its own list is skipped, not
        doubled: tapping the same pack twice must not fill the board with twins.
        Returns counts per kind plus the ids created (the UI flashes those rows). */
+    /* Dates the app itself put on suggested steps, before steps became
+       undated (batch 2). A step counts only if it hangs off a main quest, is
+       not done, has a date, and its title is word for word one the app
+       suggests (SUGGESTED_STEP_TITLES), so a step the user wrote or renamed
+       is never touched. suggestedStepDates counts them; clearSuggestedStepDates
+       removes the dates (the steps stay) and returns how many. */
+    suggestedStepDates: function (state) {
+      return (state.quests || []).filter(function (q) {
+        return q.main && !q.doneOn && q.due && SUGGESTED_STEP_TITLES[q.title] === 1;
+      }).length;
+    },
+    clearSuggestedStepDates: function (state) {
+      var n = 0;
+      (state.quests || []).forEach(function (q) {
+        if (q.main && !q.doneOn && q.due && SUGGESTED_STEP_TITLES[q.title] === 1) { q.due = null; n++; }
+      });
+      return n;
+    },
     addCaptured: function (state, items) {
       var out = { side: 0, daily: 0, habit: 0, main: 0, monster: 0, steps: 0, skipped: 0, total: 0, ids: [] };
       (items || []).forEach(function (it) {
@@ -2221,6 +2474,29 @@
      with full access to the player's save and signed-in account. */
   var SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
   function safeId(v) { return typeof v === 'string' && SAFE_ID.test(v); }
+  var FOLDER_NAME_MAX = 40;
+  /* a folder id that exists in this save, or null */
+  function folderOk(state, id) {
+    return (id != null && (state.folders || []).some(function (f) { return f.id === id; })) ? id : null;
+  }
+  /* Folders, after fixIds made every id safe: a name (text, trimmed, at most
+     FOLDER_NAME_MAX), an open flag, no duplicate ids, and no quest or main
+     quest pointing at a folder that is not there. Items without a folder are
+     left without the field, so older saves do not grow. */
+  function fixFolders(s) {
+    var seen = Object.create(null);
+    s.folders = (Array.isArray(s.folders) ? s.folders : []).filter(function (f) {
+      if (!f || typeof f !== 'object' || !safeId(f.id) || seen[f.id]) return false;
+      seen[f.id] = 1;
+      f.name = String(f.name == null ? '' : f.name).replace(/\s+/g, ' ').trim().slice(0, FOLDER_NAME_MAX) || 'Folder';
+      f.open = f.open !== false;
+      return true;
+    });
+    (s.quests || []).concat(s.goals || []).forEach(function (x) {
+      if (!x || typeof x !== 'object' || !('folder' in x)) return;
+      if (x.folder != null && !(seen[x.folder] && !x.main)) x.folder = null;
+    });
+  }
 
   /* Called from migrate(), so it runs on every save that is loaded, imported,
      restored or pulled from the cloud. Gives every quest, habit, main quest,
@@ -2253,23 +2529,29 @@
     }
     function each(list, fn) { if (Array.isArray(list)) list.forEach(function (x) { if (x && typeof x === 'object') fn(x); }); }
 
-    var skills = renew(s.skills), goals = renew(s.goals), quests = renew(s.quests), habits = renew(s.habits);
+    var skills = renew(s.skills), goals = renew(s.goals), quests = renew(s.quests), habits = renew(s.habits), folders = renew(s.folders);
+    each(s.goals, function (g) { if ('folder' in g) g.folder = relink(g.folder, folders); });
     renew(s.shop);   // rewards: nothing links to them by id
     each(s.quests, function (q) {
       if ('skillId' in q) q.skillId = relink(q.skillId, skills);
       if ('main' in q) q.main = relink(q.main, goals);   // a step's main quest
+      if ('folder' in q) q.folder = relink(q.folder, folders);
     });
     each(s.habits, function (h) { if ('skillId' in h) h.skillId = relink(h.skillId, skills); });
-    each(s.log, function (e) {   // the focus chart groups minutes by life area
-      if (!('sk' in e)) return;
-      var sk = relink(e.sk, skills);
-      if (sk == null) delete e.sk; else e.sk = sk;
+    each(s.log, function (e) {   // the focus chart groups minutes by life area, focusByProject by project
+      if ('sk' in e) { var sk = relink(e.sk, skills); if (sk == null) delete e.sk; else e.sk = sk; }
+      [['goal', goals], ['quest', quests], ['folder', folders]].forEach(function (p) {
+        if (!(p[0] in e)) return;
+        var v = relink(e[p[0]], p[1]);
+        if (v == null) delete e[p[0]]; else e[p[0]] = v;
+      });
     });
     if (s.activeFocus && typeof s.activeFocus === 'object') {
       var f = s.activeFocus;
       if ('skillId' in f) f.skillId = relink(f.skillId, skills);
       if ('goalId' in f) f.goalId = relink(f.goalId, goals);
       if ('questId' in f) f.questId = relink(f.questId, quests);
+      if ('folderId' in f) f.folderId = relink(f.folderId, folders);
     }
     /* today's plan holds 'q:<quest id>' and 'h:<habit id>' (see setPlan).
        Anything else is dropped: setPlan never makes it. */
@@ -2341,6 +2623,7 @@
     });
     var r = s.redemption;
     if (r && (!isObj(r) || badNum(r, 'streak') || ('on' in r && !isDay(r.on)))) s.redemption = null;
+    if (s.counters && s.counters.focusGoalDay != null && !isDay(s.counters.focusGoalDay)) s.counters.focusGoalDay = null;
     var f = s.activeFocus;
     if (f && (!isObj(f) || ['work', 'brk', 'cycles', 'workedMs', 'phaseEnd'].some(function (k) { return badNum(f, k); }) ||
         (f.pausedAt != null && !isNum(f.pausedAt)))) s.activeFocus = null;
@@ -2351,7 +2634,8 @@
     if (!s.sleep) s.sleep = {};
     if (!s.journal) s.journal = {};
     if (!s.counters) s.counters = { quests: 0, focusMin: 0, purchases: 0, chests: 0 };
-    ['quests', 'focusMin', 'purchases', 'chests', 'bosses', 'ascensions', 'mends', 'deaths', 'comebacks', 'daysWon'].forEach(function (k) { if (typeof s.counters[k] !== 'number') s.counters[k] = 0; });
+    ['quests', 'focusMin', 'purchases', 'chests', 'bosses', 'ascensions', 'mends', 'deaths', 'comebacks', 'daysWon', 'focusGoalStreak', 'focusGoalBest'].forEach(function (k) { if (typeof s.counters[k] !== 'number') s.counters[k] = 0; });
+    if (!('focusGoalDay' in s.counters)) s.counters.focusGoalDay = null;
     /* Sage as game master: the plan, staged systems and game intensity. A save
        from before stages existed has no `stage` at all and gets on:false,
        which means everything stays open for it (see STAGES). */
@@ -2391,6 +2675,11 @@
     if (typeof s.settings.friends !== 'boolean') s.settings.friends = false;
     if (typeof s.settings.mascot !== 'boolean') s.settings.mascot = true;
     if (typeof s.settings.hardcore !== 'boolean') s.settings.hardcore = false;
+    /* the daily focus goal: whole minutes, 0 (off) to 600; anything else, the default */
+    if (typeof s.settings.focusGoal !== 'number' || !isFinite(s.settings.focusGoal) || s.settings.focusGoal < 0 || s.settings.focusGoal > 600) s.settings.focusGoal = FOCUS_GOAL_DEFAULT;
+    s.settings.focusGoal = Math.round(s.settings.focusGoal);
+    /* the pickaxe sounds on the running timer (app.js "mine sounds"): off unless turned on */
+    if (typeof s.settings.mineSounds !== 'boolean') s.settings.mineSounds = false;
     if (['calm', 'classic', 'hardcore'].indexOf(s.settings.intensity) < 0) s.settings.intensity = s.settings.hardcore ? 'hardcore' : 'classic';
     if (!Array.isArray(s.settings.restDays)) s.settings.restDays = [];
     if (typeof s.settings.reminderHour !== 'number' || s.settings.reminderHour < 0 || s.settings.reminderHour > 23) s.settings.reminderHour = 18;
@@ -2415,7 +2704,9 @@
     (s.skills || []).forEach(function (k) { if (iconFix[k.icon]) k.icon = iconFix[k.icon]; });
     s.log = (s.log || []).map(function (e) { if (typeof e.min !== 'number') e.min = 0; return e; });
     fixFields(s);   // numbers and dates app.js prints raw: see DAY for why
+    if (!Array.isArray(s.folders)) s.folders = [];   // before fixIds, which renews folder ids too
     fixIds(s);   // last, once every list above exists: see SAFE_ID for why
+    fixFolders(s);
     /* titles are earned (bestTitle): a typed or outdated one is replaced.
        After fixFields, which may drop a broken achievement, so a second
        migrate gives the same title. */
@@ -2524,7 +2815,7 @@
     newState: newState, seed: seed, seedPreset: seedPreset, dailyReset: dailyReset, migrate: migrate,
     grant: grant, damage: damage, ascend: ascend, rise: rise, usePotion: usePotion, addLog: addLog,
     checkAchievements: checkAchievements, bestTitle: bestTitle, TITLE_RANK: TITLE_RANK, weekStats: weekStats, weeklyReview: weeklyReview,
-    insights: insights, metricsByDay: metricsByDay, questActiveOn: questActiveOn, focusByDay: focusByDay,
+    insights: insights, metricsByDay: metricsByDay, questActiveOn: questActiveOn, focusByDay: focusByDay, focusByProject: focusByProject, mine: mine, MINE_MIN_PER_INGOT: MINE_MIN_PER_INGOT, MINE_PICKS: MINE_PICKS, focusGoal: focusGoal, focusMinOn: focusMinOn, FOCUS_GOALS: FOCUS_GOALS, FOCUS_GOAL_DEFAULT: FOCUS_GOAL_DEFAULT,
     heatmap: heatmap, bossTrophies: bossTrophies, briefing: briefing,
     actions: actions, save: save, load: load
   };

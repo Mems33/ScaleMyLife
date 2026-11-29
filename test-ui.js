@@ -26,10 +26,27 @@ function ok(cond, name) {
 }
 
 var errors = [];
+/* Load the app's own files, nothing from the internet. The docked music
+   player is a YouTube iframe, and the default music is Lofi, so any test
+   with a focus session running put youtube-nocookie.com in the page; jsdom
+   then fetched it and ran YouTube's scripts, and on a slow network that
+   stalled the whole run for many minutes. Outside URLs now get an empty
+   page, which is all a test needs. */
+var { ResourceLoader } = require('jsdom');
+class LocalOnly extends ResourceLoader {
+  fetch(url, options) {
+    if (!/^https?:\/\/localhost[\/:]/.test(url)) {
+      var p = Promise.resolve(Buffer.from(''));
+      p.abort = function () {};   // jsdom calls this when the frame is removed
+      return p;
+    }
+    return super.fetch(url, options);
+  }
+}
 var dom = new JSDOM(html, {
   url: 'https://localhost/liferpg/',
   runScripts: 'dangerously',
-  resources: 'usable',
+  resources: new LocalOnly(),
   pretendToBeVisual: true,
   beforeParse: function (window) {
     window.confirm = function () { return true; };
@@ -64,10 +81,9 @@ setTimeout(async function () {
   ok(d.querySelectorAll('.obq .obqh').length === 3, 'each question says what its answer changes');
   w.obNext();
   ok(w.obStep === 3 && d.querySelector('#capText') !== null && d.querySelectorAll('.cappack').length === w.RPG.PACKS.length, 'step 3 is the plate: a text box and one chip per quest pack');
-  w.obNext();
-  ok(w.obStep === 4 && d.querySelectorAll('.obitem').length === 6 && d.querySelectorAll('.obitem.on').length === 6, 'step 4 is the board: the four Balanced habits and the two dailies, all on');
+  ok(d.querySelectorAll('#obStarter .obitem').length === 6 && d.querySelectorAll('#obStarter .obitem.on').length === 6, 'the starter set sits on the same step: the four Balanced habits and the two dailies, all on');
   ok(d.querySelector('.obchips.targets') !== null, 'a habit row carries its weekly target chips');
-  ok(d.querySelector('#obStart') !== null && d.querySelector('#obNext') === null && d.querySelector('#modal').textContent.indexOf('Your board') >= 0, 'the board step carries Start; there is no separate Ready screen');
+  ok(d.querySelector('#obStart') !== null && d.querySelector('#obNext') === null && d.querySelectorAll('.tdots i').length === 3, 'the plate is the last of three steps and carries Start: the separate board step is gone');
   d.querySelector('#obStart').click();
   ok(w.state && w.state.hero.name === 'Alp', 'hero created');
   ok(w.RPG.staged(w.state) === true && d.querySelector('#tour.show') === null, 'a hero made by the wizard plays the staged game, and no tour starts by itself');
@@ -200,7 +216,8 @@ setTimeout(async function () {
   console.log('\nFocus tab (pomodoro)');
   w.go('focus');
   ok(d.querySelector('#view').textContent.indexOf('Focus') >= 0, 'focus tab renders');
-  ok(d.querySelector('#view').textContent.indexOf('50 / 10') >= 0, 'mode chips visible');
+  ok(d.querySelector('#view .fsetup-h').textContent === 'Focus session' && d.querySelector('#view').textContent.indexOf('get paid') < 0 && d.querySelector('#view').textContent.indexOf('Work, then a break') < 0, 'the setup is titled Focus session, with no tagline');
+  ok(d.querySelector('#view').textContent.indexOf('50 min') >= 0 && d.querySelector('#view').textContent.indexOf('+10 break') >= 0, 'rhythm chips: the work time big, the break small');
   d.querySelector('#fLabel').value = 'essay draft';
   w.focusMode = { work: 25, brk: 5 };
   w.render();
@@ -208,7 +225,7 @@ setTimeout(async function () {
   w.startFocus();
   ok(!!w.state.activeFocus && w.state.activeFocus.work === 25 && w.state.activeFocus.brk === 5, 'pomodoro started from UI');
   ok(d.querySelector('#countdown') !== null, 'countdown visible');
-  ok(d.querySelector('.phase.work') !== null, 'work phase banner shown');
+  ok(d.querySelector('.focusbox.work .ftask .ftn').textContent === 'essay draft', 'the running timer opens with what you are on');
   // fast-forward: work phase ends and OFFERS the break (manual start)
   w.state.activeFocus.phaseEnd = Date.now() - 10;
   w.checkFocus();
@@ -216,11 +233,11 @@ setTimeout(async function () {
   ok(d.querySelector('#view').textContent.indexOf('TIME FOR A BREAK') >= 0, 'break-ready screen shown');
   w.startBreakBtn();
   ok(w.state.activeFocus.phase === 'break', 'starting the break enters the break phase');
-  ok(d.querySelector('.campfire') !== null, 'campfire break animation renders');
-  ok(d.querySelector('.phase.brk') !== null, 'break banner shown');
+  ok(d.querySelector('#view svg.campscene') !== null && d.querySelector('#view .focusring') === null, 'the break shows the miner resting by a campfire, no ring');
+  ok(d.querySelector('.focusbox.rest .ftask .ftn').textContent === 'Break', 'the break says Break on top');
   // pause / resume without collecting
   w.pauseFocusUI();
-  ok(w.state.activeFocus.pausedAt && d.querySelector('#view').textContent.indexOf('PAUSED') >= 0, 'pause freezes the session');
+  ok(w.state.activeFocus.pausedAt && d.querySelector('#view .ftask .fpz').textContent === 'Paused', 'pause freezes the session');
   ok(w.document.title.indexOf('Paused') >= 0, 'tab title shows paused');
   w.resumeFocusUI();
   ok(!w.state.activeFocus.pausedAt, 'resume clears the pause');
@@ -289,7 +306,7 @@ setTimeout(async function () {
   console.log('\nStats tab (v2)');
   w.go('stats');
   var sv = d.querySelector('#view').textContent;
-  ok(sv.indexOf('This week') >= 0, 'the This week panel renders (was "Week in review")');
+  ok(d.querySelector('#view .panel.thisweek h3').textContent.indexOf('Last 7 days') === 0, 'the week panel is titled Last 7 days (the calendar "This week" belongs to Focus by project)');
   ok(d.querySelectorAll('.chart:not(.sleepchart) .col').length === 7, '7-day XP chart renders');
   ok(d.querySelectorAll('.chart.sleepchart .col').length === 7, '7-day sleep chart renders below mood');
   var nGot = w.state.achievements.length, nAll = w.RPG.ACHIEVEMENTS.length;
@@ -302,9 +319,10 @@ setTimeout(async function () {
 
   console.log('\nProgress dashboard (revamp 8)');
   var heroCard = d.querySelector('#view .panel.herocard');
-  ok(heroCard !== null && heroCard.querySelector('.herotitle') !== null && heroCard.querySelector('.herotitle[onclick]') === null, 'the hero card shows the earned title, with nothing to pick');
+  ok(heroCard !== null && heroCard.querySelector('.heroav') === null && heroCard.querySelector('.herotitle') === null && heroCard.querySelector('.lvbig') === null, 'the Progress card does not repeat the hero banner (avatar, title, level)');
+  ok(d.querySelector('#hud .avatar') !== null && d.querySelector('#hud').textContent.indexOf('LV') >= 0, 'the banner above still shows them');
   ok(heroCard !== null && heroCard.querySelector('[onclick*="openCharacter"]') !== null, 'the hero card offers Customize');
-  ok(heroCard !== null && heroCard.querySelector('.lvbig') !== null && heroCard.querySelector('.rank[role="button"]') !== null, 'big level number and rank chip on the card');
+  ok(heroCard !== null && /^\d+ XP to Lv\.\d+$/.test(heroCard.querySelector('.nlv').textContent), 'the card leads with the XP left to the next level');
   ok(heroCard !== null && heroCard.querySelector('.ranknext[onclick]') !== null && heroCard.textContent.indexOf('HP') >= 0, 'rank progress button and the HP line come with it');
   var srow = d.querySelector('#view #skillsRow');
   ok(heroCard !== null && srow !== null && heroCard.nextElementSibling !== null && heroCard.nextElementSibling.contains(srow), 'life areas sit right after the hero card');
@@ -344,7 +362,7 @@ setTimeout(async function () {
   var step = w.state.quests.find(function (q) { return q.main === goal.id; });
   w.doQuest(step.id);
   if (d.querySelector('#overlay.show')) w.closeOverlay();
-  ok(d.querySelector('.goal .pct').textContent.indexOf('1 / 1') >= 0, 'goal progress updates from step');
+  ok(d.querySelector('.goal .pct').textContent === '1/1 steps', 'goal progress updates from step (no percentage, the bar shows it)');
   ok(d.querySelector('#view [onclick*="exportICS"]') !== null, 'ICS export button present');
   // ICS export with a due-dated quest
   w.state.quests.push({ id: 'icsq', title: 'Due thing', diff: 'easy', skillId: null, due: '2026-08-01', recurring: false, main: null, doneOn: null, createdOn: w.RPG.todayKey() });
@@ -472,7 +490,7 @@ setTimeout(async function () {
   console.log('\nGuilty pleasures (revamp 7 - formerly Black market)');
   w.go('market');
   w.shopTab = 'black'; w.render();
-  ok(d.querySelector('#shop-black').textContent.indexOf('It beats lying to yourself') >= 0, 'guilty pleasures framing renders');
+  ok(d.querySelector('#shop-black').textContent.indexOf('twice a day at most') >= 0, 'guilty pleasures framing renders');
   ok(d.querySelector('#sDmg') !== null, 'HP-cost input in the guilty pleasures form');
   w.usePreset('shop', 0, 'black');
   var sinItem = w.state.shop.find(function (i) { return i.tab === 'black' && i.dmg > 0; });
@@ -626,7 +644,7 @@ setTimeout(async function () {
 
   console.log('\nInsights & weekly review (v3)');
   w.go('stats');
-  ok(d.querySelector('#view').textContent.indexOf('Insights') >= 0, 'insights panel renders');
+  ok(d.querySelector('#view .panel.insights h3').textContent === 'What moves your mood', 'insights panel renders, its heading saying what it is');
   ok(d.querySelector('.review') !== null, 'weekly review box renders');
   ok(d.querySelector('.rv.suggest') !== null, 'next-week suggestion shown');
   for (var ii = 0; ii < 8; ii++) {
@@ -705,24 +723,38 @@ setTimeout(async function () {
     // step 3, the plate: packs and typed lines become cards, before a hero exists
     ok(w.obStep === 3 && w.cap !== null && d.querySelector('#capText') !== null, 'step 3 opens the plate');
     w.capPack('fit');
-    ok(d.querySelectorAll('#capList .capcard').length === 3 && d.querySelector('#capNote').textContent.indexOf('Get in shape added: 3 items') >= 0, 'a pack with no question lands as cards in one tap, and a line says it was added');
+    ok(d.querySelectorAll('#capList .capcard').length === 2 && d.querySelector('#capNote').textContent.indexOf('Get in shape added: 2 items') >= 0, 'a pack with no question lands as cards in one tap, and a line says it was added');
     w.capPack('exam');
-    ok(d.querySelector('#pkName') !== null && d.querySelector('#pkDate') !== null && d.querySelectorAll('#capList .capcard').length === 3, 'a pack with a question opens its small form first');
+    ok(d.querySelector('#pkName') !== null && d.querySelector('#pkDate') !== null && d.querySelectorAll('#capList .capcard').length === 2, 'a pack with a question opens its small form first');
     d.querySelector('#pkName').value = 'Corporate Finance'; w.capPackAdd();
     ok(d.querySelector('#capList').textContent.indexOf('Pass the Corporate Finance exam') >= 0 && d.querySelector('#pkName') === null, 'the exam pack names its main quest after the subject and the form closes');
     d.querySelector('#capText').value = 'Call grandma. stop doomscrolling'; w.capInput(d.querySelector('#capText').value);
-    ok(d.querySelectorAll('#capList .capcard').length === 7 && d.querySelector('#capList').textContent.indexOf('Monster') >= 0, 'a typed line adds its own cards: a side quest and a monster');
+    ok(d.querySelectorAll('#capList .capcard').length === 5 && d.querySelector('#capList').textContent.indexOf('Monster') >= 0, 'a typed line adds its own cards: a side quest and a monster');
     w.obBack(); w.obNext();
-    ok(w.obStep === 3 && d.querySelector('#capText').value === 'Call grandma. stop doomscrolling' && d.querySelectorAll('#capList .capcard').length === 7, 'going Back and forward keeps the plate as it was');
-    w.obNext();
+    ok(w.obStep === 3 && d.querySelector('#capText').value === 'Call grandma. stop doomscrolling' && d.querySelectorAll('#capList .capcard').length === 5, 'going Back and forward keeps the plate as it was');
+    // everything is on this one step: the cards on the right, then the starter set
     var habitTitles = w.obSug.habits.map(function (h) { return h.title; });
-    var groups = [].map.call(d.querySelectorAll('.obgroup .obghead'), function (g) { return g.textContent; });
-    ok(w.obStep === 4 && groups.length === 4 && groups[0].indexOf('Get in shape') >= 0 && groups[1].indexOf('Exam coming') >= 0 && groups[2].indexOf('Your own tasks') >= 0 && groups[3].indexOf('Starter set') >= 0, 'the board groups everything: one group per pack, your own tasks, then the starter set');
-    ok(d.querySelectorAll('.obgroup')[2].textContent.indexOf('Call grandma') >= 0 && d.querySelectorAll('.obgroup')[1].querySelector('.obsteps') !== null, 'a typed task sits under Your own tasks, and a pack\'s main quest lists its first steps');
+    var heads = [].map.call(d.querySelectorAll('#capList .cappackhead'), function (g) { return g.textContent; });
+    ok(heads.length === 2 && heads[0].indexOf('Get in shape') >= 0 && heads[1].indexOf('Exam coming') >= 0 && d.querySelector('#obStarter .obghead').textContent.indexOf('Starter set') >= 0, 'one screen: the packs and typed tasks as cards, then the starter set');
+    ok(d.querySelector('#obNext') === null && d.querySelector('#obStart') !== null, 'and Start is right there: no separate board step');
+    var examIdx = w.cap.items.findIndex(function (it) { return it.kind === 'main' && it.pack === 'exam'; });
+    ok(d.querySelectorAll('#capList .capcard')[examIdx].querySelector('.capstepsoffer:not(.on)') !== null, 'a pack\'s main quest only offers its steps');
+    w.capSteps(examIdx);
+    ok(w.cap.items[examIdx].steps.length === 7 && d.querySelectorAll('#capList .capcard')[examIdx].querySelector('.capstepsoffer.on .obsteps') !== null, 'one tap adds the suggested steps, and the card lists the first ones');
     ok(d.querySelector('#modal').textContent.indexOf('Doomscrolling') >= 0, 'a phone struggle suggests the Doomscrolling bad habit');
-    var grandma = w.obPlate.findIndex(function (it) { return it.title === 'Call grandma'; });
-    w.obPlateToggle(grandma);
-    ok(w.obPlate[grandma].off === true && d.querySelectorAll('.obgroup')[2].querySelector('.obitem.on') !== null, 'a plate row toggles off right on the board');
+    var grandma = w.cap.items.findIndex(function (it) { return it.title === 'Call grandma'; });
+    w.capToggle(grandma);
+    ok(w.cap.items[grandma].off === true, 'a plate card toggles off right there');
+    // a plate card can be renamed and given another difficulty in place
+    var fitIdx = w.cap.items.findIndex(function (it) { return it.pack === 'fit' && it.kind === 'side'; });
+    w.capEditTitle(fitIdx);
+    ok(d.querySelector('#capTitleIn') !== null && d.querySelector('#capTitleIn').value === 'Pick three workout slots for this week', 'tapping a card\'s name turns it into a text box');
+    w.capRename(fitIdx, 'Book three gym slots');
+    ok(w.cap.items[fitIdx].title === 'Book three gym slots' && d.querySelector('#capTitleIn') === null && d.querySelectorAll('#capList .capcard')[fitIdx].textContent.indexOf('Book three gym slots') >= 0, 'the new name sticks on the card');
+    w.capInput(d.querySelector('#capText').value);
+    ok(w.cap.items[fitIdx].title === 'Book three gym slots', 'and survives more typing');
+    w.capCycle(fitIdx, 'diff');
+    ok(w.cap.items[fitIdx].diff === 'normal', 'the difficulty chip on the same card changes it');
     // the packs bring habits for some life areas: the starter habits there start off, and say why
     var covIdx = [], freeIdx = [];
     w.obSug.habits.forEach(function (h, i) { (w.obCovers('habits', h) ? covIdx : freeIdx).push(i); });
@@ -733,21 +765,35 @@ setTimeout(async function () {
     ok(w.ob.habitsOff[habitTitles[freeIdx[0]]] === true, 'a starter habit row toggles off');
     w.obTarget(freeIdx[1], 5);
     ok(w.ob.targets[habitTitles[freeIdx[1]]] === 5 && d.querySelectorAll('.obchips.targets .chip.on').length >= 1, 'a target chip writes the weekly target');
-    ok(d.querySelector('#obStart') !== null, 'the board step carries Start');
+    // starter rows: the pencil opens a small editor (name; difficulty for a daily)
+    w.obEdit('habits', freeIdx[1]);
+    ok(d.querySelector('#obEd') !== null && d.querySelector('#obEd').value === habitTitles[freeIdx[1]], 'the pencil opens a starter row\'s editor with its name');
+    w.obRename('habits', freeIdx[1], 'Renamed habit'); w.obEdit('habits', freeIdx[1]);
+    ok(d.querySelector('#obEd') === null && d.querySelector('#obStarter').textContent.indexOf('Renamed habit') >= 0, 'Done closes it and the row shows the new name');
+    var dailyIdx = w.obSug.quests.findIndex(function (q, i) { return q.recurring && w.obOn('quests', q, i); });
+    var dailyTitle = w.obSug.quests[dailyIdx].title;
+    w.obEdit('quests', dailyIdx);
+    ok(d.querySelectorAll('.obeditor .obchips .chip').length === 4, 'a daily\'s editor offers the four difficulties');
+    w.obDiff('quests', dailyIdx, 'hard'); w.obRename('quests', dailyIdx, 'Plan tomorrow'); w.obEdit('quests', dailyIdx);
+    ok(d.querySelector('#obStarter').textContent.indexOf('Plan tomorrow') >= 0 && d.querySelector('#obStarter').textContent.indexOf('Hard') >= 0, 'the daily shows its new name and difficulty');
+    ok(d.querySelector('#obStart') !== null, 'the plate step carries Start');
     d.querySelector('#obStart').click();
     var s = w.state;
     ok(s && s.hero.name === 'Wiz', 'Start creates the hero');
     ok(!s.habits.some(function (h) { return h.title === habitTitles[freeIdx[0]]; }), 'the habit toggled off on the board is absent');
     ok(s.habits.some(function (h) { return h.title === habitTitles[covIdx[0]]; }) && covIdx.slice(1).every(function (i) { return !s.habits.some(function (h) { return h.title === habitTitles[i]; }); }), 'the covered habit switched back on exists, the ones left off do not');
     ok(!s.quests.some(function (q) { return q.title === 'Call grandma'; }), 'the plate task toggled off on the board is absent');
-    var targeted = s.habits.find(function (h) { return h.title === habitTitles[freeIdx[1]]; });
-    ok(targeted && targeted.target === 5, 'the picked weekly target is applied through editHabit');
+    var targeted = s.habits.find(function (h) { return h.title === 'Renamed habit'; });
+    ok(targeted && targeted.target === 5 && !s.habits.some(function (h) { return h.title === habitTitles[freeIdx[1]]; }), 'the renamed habit is on the board under its new name, with its picked target');
+    ok(s.quests.some(function (q) { return q.title === 'Plan tomorrow' && q.diff === 'hard' && q.recurring; }) && !s.quests.some(function (q) { return q.title === dailyTitle; }), 'the edited daily keeps its new name and difficulty');
+    ok(s.quests.some(function (q) { return q.title === 'Book three gym slots'; }) && !s.quests.some(function (q) { return q.title === 'Pick three workout slots for this week'; }), 'the renamed plate card is on the board under its new name');
     ok(s.habits.filter(function (h) { return h.type === 'bad' && h.title === 'Doomscrolling'; }).length === 1, 'the struggle monster exists as a bad habit, once (the plate named it again)');
     ok(s.quests.filter(function (q) { return q.recurring; }).length <= 2, 'with 15 minutes at most two dailies exist');
     var examGoal = s.goals.find(function (g) { return g.title === 'Pass the Corporate Finance exam'; });
     var examSteps = examGoal ? s.quests.filter(function (q) { return q.main === examGoal.id; }) : [];
-    ok(examGoal && examSteps.length === 7 && (!examSteps[0].skillId || s.skills.some(function (k) { return k.id === examSteps[0].skillId; })), 'the exam pack is a main quest with seven steps, tagged to a REAL life area');
-    ok(s.habits.some(function (h) { return h.title === 'Workout or a 30-minute walk' && h.target === 3; }), 'the fitness pack habit is on the board with its weekly target');
+    ok(examGoal && examSteps.length === 7 && (!examSteps[0].skillId || s.skills.some(function (k) { return k.id === examSteps[0].skillId; })), 'the exam pack is a main quest with the seven steps asked for, tagged to a REAL life area');
+    ok(examSteps.every(function (q) { return !q.due; }), 'and none of those steps carries a date');
+    ok(s.habits.some(function (h) { return h.title === 'Workout' && h.target === 3; }), 'the fitness pack habit is on the board with its weekly target');
     ok(s.shop.some(function (it) { return it.title === 'Café treat'; }) && s.shop.some(function (it) { return it.tab === 'hotel'; }), 'the rewards the Balanced board seeds stay on the shelf');
     ok(w.RPG.staged(s) && !w.RPG.isUnlocked(s, 'rewards') && !w.RPG.isUnlocked(s, 'stakes') && s.settings.intensity === 'classic', 'the new hero is on the staged game: Market and monsters still closed');
     var onb = s.settings.onboard;
@@ -761,7 +807,7 @@ setTimeout(async function () {
     d.querySelector('#obName').value = 'Skipper'; w.obNext();
     ok(w.obStep === 2 && d.querySelector('#modal').textContent.indexOf('Skip') >= 0, 'Skip appears from step 2');
     w.obSkip();
-    ok(w.obStep === 4 && d.querySelector('#obStart') !== null, 'skipping lands on the board, which carries Start');
+    ok(w.obStep === 3 && d.querySelector('#obStart') !== null, 'skipping lands on the plate, which carries Start');
     d.querySelector('#obStart').click();
     ok(w.state && w.state.hero.name === 'Skipper' && w.state.settings.onboard.minutes === 30 && w.state.settings.onboard.struggle === 'none', 'Start after a skip creates the hero with the defaults');
     ok(w.state.quests.length === 2 && w.state.habits.length === 5, 'the skipped board is the untouched Balanced board');
@@ -815,7 +861,11 @@ setTimeout(async function () {
   w.go('market');
   w.shopTab = 'market'; w.state.hero.coins = 100000; w.render();
   ok(d.querySelector('#view').textContent.indexOf('Price surge on') >= 0 && d.querySelector('#view').textContent.indexOf('costs more') >= 0, 'price surge toggle shown, on by default, and explained in a line');
+  var pBuys = w.state.counters.purchases; w.state.counters.purchases = 0; w.render();
   ok(d.querySelectorAll('#view .howsteps li').length === 3, 'Rewards opens with three steps on how it works');
+  w.state.counters.purchases = pBuys || 1; w.render();
+  ok(d.querySelector('#view .howsteps') === null, 'after a first purchase the three steps go');
+  w.state.counters.purchases = pBuys; w.render();
   var gm = w.A.addShopItem(w.state, { title: 'Gaming binge', price: 60, tab: 'market' });
   w.render();
   w.buy(gm.id); // 1st
@@ -955,7 +1005,11 @@ setTimeout(async function () {
   w.A.tickFocus(w.state, tg + 25 * 60000 + 5); w.A.stopFocus(w.state, tg + 25 * 60000 + 5);
   ok(fgUI.focusMin === 25, 'session banked on the goal from the UI flow');
   w.go('quests');
-  ok(d.querySelector('#view').textContent.indexOf('invested') >= 0, 'goal card shows invested deep-work time');
+  var gf = [].filter.call(d.querySelectorAll('#view .goal .gfocus'), function (x) { return x.textContent.indexOf('25m this week') >= 0; })[0];
+  ok(gf && gf.textContent.indexOf('25m this month') >= 0 && gf.textContent.indexOf('in all') < 0, 'goal card shows focus this week and this month, and no all-time figure while it equals the month');
+  fgUI.focusMin = 125; w.render();
+  gf = [].filter.call(d.querySelectorAll('#view .goal .gfocus'), function (x) { return x.textContent.indexOf('25m this week') >= 0; })[0];
+  ok(gf && gf.textContent.indexOf('2h 5m in all') >= 0, 'time from before this month brings the all-time figure back');
   w.go('today');
   // today's gains moved out of the header and into the Hero sheet
   w.openCharacter();
@@ -1085,7 +1139,7 @@ setTimeout(async function () {
   w.state.settings.friends = false; w.closeModal();
   // state-aware storage copy + legal links
   w.openSettings();
-  ok(d.querySelector('#modal').textContent.indexOf('in this browser AND in your cloud account') >= 0, 'signed-in settings explain the save is in the cloud too');
+  ok(d.querySelector('#modal').textContent.indexOf('Synced as') >= 0, 'signed-in settings say the save is synced');
   ok(d.querySelector('#modal a[href="privacy.html"]') !== null && d.querySelector('#modal a[href="terms.html"]') !== null, 'settings links to the privacy policy and terms');
   w.closeModal();
   // restore-from-backup safety net: adopting the cloud stashed a pre-cloud copy (Lv.4)
@@ -1256,12 +1310,12 @@ setTimeout(async function () {
   ok(d.querySelector('#fWork') === null, 'focus work/break inputs hidden until Custom is picked');
   w.focusMode = { work: 40, brk: 8, custom: true }; w.render();
   ok(d.querySelector('#fWork') !== null && d.querySelector('#fBrk') !== null, 'Custom reveals the work/break inputs');
-  ok(d.querySelector('#view').textContent.indexOf('Nothing is paid under 5 minutes') >= 0 && d.querySelectorAll('#view .focussteps li').length === 3, 'Focus explains itself in three steps, with the 5-minute minimum');
+  ok(d.querySelectorAll('#view .focussteps li').length === 0 && d.querySelector('#view').textContent.indexOf('Pick a rhythm') < 0, 'no how-to list on Focus: the chips and the Start label say it');
   w.focusMode = { work: 50, brk: 10, custom: false };
   // study music: in-view note always offers a pop-out; the real player is docked & persistent
   w.state.settings.music = 'lofi';
   var mus = w.focusMusicNote();
-  ok(mus.indexOf('openMusicWin') >= 0, 'music note always offers the pop-out player');
+  ok(mus === '', 'no note about the music under the timer: the docked player has its own title and pop-out');
   ok(typeof w.syncMusicPlayer === 'function' && typeof w.hideMusicPlayer === 'function', 'persistent docked player helpers exist');
   w.state.settings.music = 'none';
 
@@ -1890,7 +1944,7 @@ setTimeout(async function () {
     var cards = d.querySelectorAll('#capList .capcard');
     ok(cards.length === 4 && d.querySelector('#capGo').disabled === false && d.querySelector('#capGo').textContent === 'Add 4 to my board', 'one sentence becomes four cards and the button counts them');
     ok(cards[0].textContent.indexOf('Side quest') >= 0 && cards[0].textContent.indexOf('Easy') >= 0 && cards[0].textContent.indexOf('Money') >= 0, 'the first card shows its guessed type, difficulty and life area');
-    ok(cards[2].textContent.indexOf('Main quest') >= 0 && cards[2].textContent.indexOf('5 steps') >= 0, 'the essay is a main quest and says how many steps it comes with');
+    ok(cards[2].textContent.indexOf('Main quest') >= 0 && cards[2].textContent.indexOf('Add 5 suggested steps') >= 0 && w.cap.items[2].steps.length === 0, 'the essay is a main quest that offers its 5 steps, added only if asked');
     w.capCycle(0, 'kind');
     ok(w.cap.items[0].kind === 'daily' && d.querySelector('#capList .capcard').textContent.indexOf('Daily') >= 0, 'tapping the type chip moves to the next type');
     w.capCycle(0, 'kind'); w.capCycle(0, 'kind'); w.capCycle(0, 'kind'); w.capCycle(0, 'kind');
@@ -1904,7 +1958,11 @@ setTimeout(async function () {
     w.capDue(1, '2026-12-24');
     ok(w.cap.items[1].due === '2026-12-24' && d.querySelectorAll('#capList .capcard')[1].textContent.indexOf('Dec 24') >= 0, 'the date chip sets a due date');
     w.capDue(2, '2026-12-31');
-    ok(w.cap.items[2].steps[4].due === '2026-12-31', 'a new date on a main quest re-plans its steps toward it');
+    ok(w.cap.items[2].due === '2026-12-31' && w.cap.items[2].suggested.every(function (st) { return st.due === null; }), 'a new date on a main quest moves the main quest only; its steps stay undated');
+    w.capSteps(2);
+    ok(w.cap.items[2].steps.length === 5 && d.querySelectorAll('#capList .capcard')[2].textContent.indexOf('Adding 5 suggested steps') >= 0, 'Add suggested steps puts them on the card');
+    w.capSteps(2);
+    ok(w.cap.items[2].steps.length === 0, 'and a second tap takes them off again');
     ta.value += '. buy milk. <img src=x onerror=alert(1)>';
     w.capInput(ta.value);
     ok(w.cap.items.length === 6 && w.cap.items[0].diff === 'normal' && w.cap.items[1].due === '2026-12-24' && w.cap.items[3].target === 2, 'every correction survives more typing');
@@ -1914,13 +1972,13 @@ setTimeout(async function () {
     ok(d.querySelector('#capList .capcard .capbox[aria-pressed="false"]') !== null && d.querySelector('#capList [data-w="kind"]') !== null, 'cards expose their state and their chips to the keyboard');
     w.capAdd();
     ok(d.querySelector('#modal.show') === null && w.cap === null, 'Add closes the sheet');
-    ok(s.quests.length === q0 + 7 && s.goals.length === g0 + 1 && s.habits.length === h0 + 1, 'the board grew by two side quests, a main quest with five steps and a habit');
+    ok(s.quests.length === q0 + 2 && s.goals.length === g0 + 1 && s.habits.length === h0 + 1, 'the board grew by two side quests, a main quest (its steps were not asked for) and a habit');
     var bank = s.quests.find(function (q) { return q.title === 'Call the bank'; });
     var lord = s.quests.find(function (q) { return q.title === 'Email my landlord'; });
     ok(bank && bank.diff === 'normal' && lord && lord.skillId === s.skills[0].id && lord.due === '2026-12-24', 'the corrections made on the cards are what was saved');
     ok(!s.quests.some(function (q) { return q.title === 'Buy milk' || q.title.indexOf('<img') >= 0; }), 'the switched-off cards were not added');
     var toasts = d.querySelector('#toasts').textContent;
-    ok(toasts.indexOf('On the board') >= 0 && toasts.indexOf('1 main quest (5 steps)') >= 0, 'a toast sums up what landed');
+    ok(toasts.indexOf('On the board') >= 0 && toasts.indexOf('1 main quest') >= 0 && toasts.indexOf('steps)') < 0, 'a toast sums up what landed, with no steps nobody asked for');
     w.go('quests');
     ok(d.querySelector('#view .item.fresh') !== null && d.querySelector('#view .goal.fresh') !== null, 'the new rows are highlighted so the eye finds them');
     // packs from the sheet
@@ -2013,7 +2071,7 @@ setTimeout(async function () {
     var lk = d.querySelector('#view .panel.lockedsys');
     ok(lk !== null && lk.textContent.indexOf('The Market') >= 0 && lk.textContent.indexOf('Opens at level 2, or with your first daily chest') >= 0 && d.querySelector('#shop-balance') === null, 'Rewards explains the Market and what opens it instead of showing the shop');
     w.go('habits');
-    ok(d.querySelector('#view').textContent.indexOf('Fight - bad habits') < 0 && d.querySelector('#view .lockedsys') !== null && d.querySelector('#view .lockedsys').textContent.indexOf('Opens at level 3') >= 0, 'Habits shows the monsters teaser, not the Fight panel');
+    ok(d.querySelector('#view .panel h3 [onclick="openDefeatInfo()"]') === null && d.querySelector('#view .lockedsys') !== null && d.querySelector('#view .lockedsys').textContent.indexOf('Opens at level 3') >= 0, 'Habits shows the monsters teaser, not the Fight panel');
     w.go('quests');
     ok(d.querySelector('#view .boss') === null && d.querySelector('#view').textContent.indexOf('Main quests') >= 0, 'Quests has no boss strip yet');
     w.go('stats');
@@ -2053,14 +2111,14 @@ setTimeout(async function () {
     w.closeOverlay();
     ok(d.querySelector('#hud .bar.hp') !== null, 'the HP bar joins the header');
     w.go('habits');
-    ok(d.querySelector('#view').textContent.indexOf('Fight - bad habits') >= 0 && d.querySelector('#view .item.monster') !== null && d.querySelector('#view').textContent.indexOf('Doomscrolling') >= 0, 'the Fight panel appears with the monster picked in the wizard');
+    ok(d.querySelector('#view .panel h3 [onclick="openDefeatInfo()"]') !== null && d.querySelector('#view .item.monster') !== null && d.querySelector('#view').textContent.indexOf('Doomscrolling') >= 0, 'the Fight panel appears with the monster picked in the wizard');
     w.go('market');
     ok(d.querySelector('#shop-black') !== null && d.querySelector('#shop-hotel') !== null, 'Guilty pleasures and Rest are on the Rewards screen now');
     // Calm removes HP and monsters again, everywhere
     w.setIntensity('calm');
     ok(s.settings.intensity === 'calm' && d.querySelector('#modal .seg button.on').textContent.indexOf('Calm') >= 0 && d.querySelector('#hud .bar.hp') === null, 'switching to Calm in Settings takes the HP bar away');
     w.closeModal(); w.go('habits');
-    ok(d.querySelector('#view').textContent.indexOf('Fight - bad habits') < 0 && d.querySelector('#view .lockedsys') === null, 'in Calm there is no Fight panel and no teaser for it');
+    ok(d.querySelector('#view .panel h3 [onclick="openDefeatInfo()"]') === null && d.querySelector('#view .lockedsys') === null, 'in Calm there is no Fight panel and no teaser for it');
     w.setIntensity('classic'); w.closeModal();
     ok(d.querySelector('#hud .bar.hp') !== null, 'back on Classic the HP bar returns');
 
@@ -2093,6 +2151,7 @@ setTimeout(async function () {
     ok(d.querySelector('#view .boss') === d.querySelector('#view').firstElementChild, 'and the boss strip is still the first thing on Quests');
     pick.click();
     ok(s.boss && s.boss.title === 'Finish the group deck' && s.boss.due === w.RPG.bossSunday() && d.querySelector('#view .sagepick') === null, 'one tap names that quest the weekly boss');
+    s.log.unshift({ t: new Date().toISOString(), day: w.RPG.todayKey(), icon: '⚔️', text: 'A quest', xp: 20, coins: 0, hp: 0, min: 0 });
     w.go('stats');
     var chron = d.querySelector('#view .thisweek .chron');
     ok(chron !== null && chron.querySelector('.cht').textContent.length > 3 && d.querySelector('#view .thisweek .review') !== null, 'Progress shows Sage\'s chronicle above the weekly review');
@@ -2280,9 +2339,9 @@ setTimeout(async function () {
     w.obNext();
     w.capPack('internship');
     ok(d.querySelector('#pkDate') !== null && w.cap.packs.length === 0, 'Internship hunt opens its deadline form');
-    w.obNext();
-    ok(w.obStep === 4 && w.cap.packs.length === 1 && [].some.call(d.querySelectorAll('.obgroup .obghead'), function (g) { return g.textContent.indexOf('Internship hunt') >= 0; }), 'Build my board with the form still open keeps the pack');
-    w.closeModal(); w.cap = null; w.ob = w.obFresh();
+    d.querySelector('#obStart').click();
+    ok(w.state && w.state.goals.some(function (g) { return g.title === 'Land an internship'; }), 'Start with the pack form still open keeps the pack');
+    w.cap = null; w.ob = w.obFresh();
     // the capture sheet does the same with Add
     w.state = w.RPG.seedPreset(w.RPG.newState('Sheet', '🧙'), ['student']);
     w.openCapture(); w.capPack('internship');
@@ -2591,6 +2650,552 @@ setTimeout(async function () {
     ok(d.querySelector('.lifeareas .lahint') !== null && d.querySelector('.lifeareas .lahint').textContent.indexOf('Every quest and habit') >= 0, 'Life areas explain themselves in one line');
     ok(d.querySelectorAll('.skillcard .skmeta').length === w.state.skills.length && /quest|habit|Nothing feeds it yet/.test(d.querySelector('.skillcard .skmeta').textContent), 'each life area says what feeds it');
     ok(d.querySelector('.addskill').textContent.indexOf('Add a life area') >= 0, 'the add button says Add a life area');
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nSuggested steps carry no dates; old ones can be cleared (batch 2)');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.seedPreset(w.RPG.newState('Dates', '🧙'), ['student']);
+    var g = w.A.addGoal(w.state, { title: 'Pass the exam' });
+    w.A.addQuest(w.state, { title: 'List every topic on the exam', diff: 'easy', due: w.RPG.todayKey(), main: g.id });
+    w.A.addQuest(w.state, { title: 'Gather notes and past papers', diff: 'easy', due: w.RPG.todayKey(), main: g.id });
+    w.A.addQuest(w.state, { title: 'Book the library room', diff: 'easy', due: w.RPG.todayKey(), main: g.id });
+    w.openForms.deadlines = true; w.persist(); w.go('quests');
+    var clean = d.querySelector('.deadlines .agclean');
+    ok(clean !== null && clean.textContent.indexOf('2 of these dates') >= 0, 'Deadlines says how many dates the app added to suggested steps');
+    clean.querySelector('button').click();
+    ok(w.A.suggestedStepDates(w.state) === 0 && w.state.quests.filter(function (q) { return q.main === g.id; }).length === 3 && w.state.quests.some(function (q) { return q.title === 'Book the library room' && q.due; }), 'Clear them removes only those dates; the steps and the user\'s own date stay');
+    ok(d.querySelector('.deadlines .agclean') === null, 'and the line goes away');
+    w.openForms.deadlines = false; w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nQuest folders (batch 4)');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.seedPreset(w.RPG.newState('Folders', '🧙'), ['student']);
+    var qa = w.A.addQuest(w.state, { title: 'Book the library room' });
+    var qb = w.A.addQuest(w.state, { title: 'Email the professor' });
+    var g = w.A.addGoal(w.state, { title: 'Pass the exam' });
+    w.A.addQuest(w.state, { title: 'Read chapter 1', main: g.id });
+    w.persist(); w.go('quests');
+    ok(d.querySelector('#view .panel.folders') === null, 'no Folders panel before the first folder');
+    var nf = [].filter.call(d.querySelectorAll('#view details.addform.big'), function (x) { return x.textContent.indexOf('New folder') >= 0; })[0];
+    ok(nf && nf.textContent.indexOf('like School or Admin') >= 0, 'Side quests offers New folder, saying what it is for');
+    w.openForms.folder = true; w.render();
+    d.querySelector('#fName').value = 'School'; w.addFolderUI();
+    var f = w.state.folders[0];
+    ok(f && f.name === 'School' && d.querySelector('#view .panel.folders details.qfolder[open]') !== null, 'Create adds the folder, and the Folders panel shows it open');
+    ok(d.querySelector('#qFolder') !== null && d.querySelector('#dFolder') !== null && d.querySelector('#gFolder') !== null, 'the add forms now offer a folder');
+    // Move to a folder, from the quest's own ⋯ menu
+    w.rowMenu('q', qa.id);
+    var mv = [].filter.call(d.querySelectorAll('#modal .rmact'), function (b) { return b.textContent.indexOf('Move to a folder') >= 0; })[0];
+    ok(!!mv, 'a quest\'s ⋯ menu offers Move to a folder');
+    mv.click();
+    ok(d.querySelector('#modal .fpick') !== null && d.querySelector('#modal').textContent.indexOf('School') >= 0, 'which lists the folders and a new-folder box');
+    w.moveToFolder('q', qa.id, f.id);
+    var box = d.querySelector('#view .qfolder');
+    var sidePanel = [].filter.call(d.querySelectorAll('#view .panel'), function (p) { return p.textContent.indexOf('Side quests') === 0; })[0];
+    ok(box.textContent.indexOf('Book the library room') >= 0 && sidePanel && sidePanel.textContent.indexOf('Book the library room') < 0 && sidePanel.textContent.indexOf('Email the professor') >= 0, 'the quest now sits in its folder, out of the Side quests list');
+    // a main quest moves in with its steps
+    w.moveToFolder('g', g.id, f.id);
+    ok(box = d.querySelector('#view .qfolder'), 'folder redrawn');
+    ok(box.textContent.indexOf('Pass the exam') >= 0 && box.textContent.indexOf('Read chapter 1') >= 0 && d.querySelector('#view .panel.mains').textContent.indexOf('Pass the exam') < 0, 'a main quest moves in, steps and all');
+    ok(d.querySelector('#view .panel.mains .fnote') !== null && d.querySelector('#view .panel.mains').textContent.indexOf('No main quest yet') < 0, 'with every main quest filed, Main quests points to the folders instead of saying there are none');
+    // a new folder straight from the picker
+    w.folderPicker('q', qb.id); d.querySelector('#fpNew').value = 'Admin'; w.moveToNewFolder('q', qb.id);
+    ok(w.state.folders.length === 2 && w.state.quests.find(function (q) { return q.id === qb.id; }).folder === w.state.folders[1].id, 'Create and move makes a folder and files the quest in one go');
+    // fold, rename, add inside, delete with undo
+    w.folderToggle(f.id, false); w.render();
+    ok(w.state.folders[0].open === false && d.querySelectorAll('#view .qfolder')[0].open === false, 'a folded folder stays folded after a redraw');
+    w.folderRename(f.id); d.querySelector('#frName').value = 'Uni <b>2026</b>'; w.folderSaveName(f.id);
+    ok(w.state.folders[0].name === 'Uni <b>2026</b>' && d.querySelector('#view .qfolder .fname b') === null && d.querySelector('#view .qfolder .fname').textContent === 'Uni <b>2026</b>', 'rename works, and markup in a name is shown as text');
+    w.folderToggle(f.id, true); w.openForms['fq_' + f.id] = true; w.render();
+    d.querySelector('#fqIn_' + f.id).value = 'Print the notes'; w.addToFolder(f.id);
+    ok(w.state.quests.some(function (q) { return q.title === 'Print the notes' && q.folder === f.id; }), 'Add a side quest here files it in that folder');
+    var before = w.state.quests.length;
+    w.delFolder(f.id);
+    ok(w.state.folders.length === 1 && w.state.quests.length === before && w.state.quests.every(function (q) { return q.folder !== f.id; }) && d.querySelector('#view .panel.mains').textContent.indexOf('Pass the exam') >= 0, 'deleting a folder keeps its quests: they go back to their sections');
+    w.doUndo(d.querySelector('.toast.undo button'));
+    ok(w.state.folders.length === 2 && w.state.quests.find(function (q) { return q.id === qa.id; }).folder === f.id, 'and Undo brings the folder and its quests back');
+    w.closeModal(); w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nFocus per project, this week and this month (batch 5)');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Proj', '🧙')); w.RPG.unlockAll(w.state);
+    var cfa = w.A.addGoal(w.state, { title: 'CFA certification' });
+    var step = w.A.addQuest(w.state, { title: 'Ethics reading', main: cfa.id });
+    var fol = w.A.addFolder(w.state, 'Side hustle');
+    w.persist(); w.go('focus');
+    ok(d.querySelector('#fTask optgroup[label*="Folders"]') !== null && d.querySelector('#fTask option[value="f:' + fol.id + '"]') !== null, 'the Focus timer offers folders as projects too');
+    ok(d.querySelector('#fTask option[value="q:' + step.id + '"]') !== null, 'a main quest\'s open steps are listed under it, so Focus on it from a step finds it');
+    w.focusDraft.goal = 'q:' + step.id; w.focusProjHint();
+    ok(d.querySelector('#fProj').textContent.indexOf('CFA certification') >= 0 && d.querySelector('#fProj').textContent.indexOf('no focus yet this month') >= 0, 'picking a step names the main quest it counts for');
+    var t0 = Date.now();
+    function run(o, min) { o.now = t0; o.work = 90; o.brk = 0; w.A.startFocus(w.state, o); w.A.stopFocus(w.state, t0 + min * 60000); }
+    run({ goalId: cfa.id }, 40); run({ questId: step.id }, 30); run({ folderId: fol.id }, 20);
+    // last month's session counts for neither total
+    var old = JSON.parse(JSON.stringify(w.state.log[0])); var last = new Date(); last.setDate(1); last.setDate(0);
+    old.day = w.RPG.todayKey(last); old.min = 99; old.goal = cfa.id; w.state.log.push(old);
+    var rep = w.RPG.focusByProject(w.state);
+    ok(rep.goals[cfa.id].month === 70 && rep.folders[fol.id].month === 20, 'a session on a step counts for its main quest; last month is left out');
+    w.focusDraft.goal = 'g:' + cfa.id; w.render();
+    ok(d.querySelector('#fProj').textContent.indexOf('1h 10m this month') >= 0, 'the line under the picker shows the project\'s totals');
+    w.go('stats');
+    var rows = [].map.call(d.querySelectorAll('.projfocus .pfrow'), function (r) { return r.textContent; });
+    ok(rows.length === 2 && rows[0].indexOf('CFA certification') >= 0 && rows[0].indexOf('1h 10m') >= 0 && rows[1].indexOf('Side hustle') >= 0 && rows[1].indexOf('20m') >= 0, 'Progress lists focus by project, most this month first');
+    ok(d.querySelector('.projfocus .pfhead').textContent.indexOf('This week') >= 0 && d.querySelector('.projfocus .pfhead').textContent.indexOf('This month') >= 0, 'with a This week and a This month column');
+    // filing the main quest later brings its time into the folder
+    w.A.setFolder(w.state, 'goal', cfa.id, fol.id); w.render();
+    ok(w.RPG.focusByProject(w.state).folders[fol.id].month === 90, 'a folder adds up its main quests\' sessions, even ones from before it was filed');
+    w.focusDraft = { label: '', skill: '', goal: '' }; w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nLess text on Progress (batch 6)');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Quiet', '🧙')); w.RPG.unlockAll(w.state);
+    w.state.hero.title = ''; w.persist(); w.go('stats');
+    var v = d.querySelector('#view');
+    var wk = v.querySelector('.panel.thisweek');
+    ok(wk.querySelector('.statgrid .stat') !== null && v.querySelectorAll('.progress > .statgrid').length === 0, 'the week tiles sit inside Last 7 days, so their period is plain');
+    ok(wk.querySelector('.chron') === null, 'a week with nothing in it gets no name (a new hero is not told it had a Quiet Week)');
+    w.state.log.unshift({ t: new Date().toISOString(), day: w.RPG.todayKey(), icon: '⚔️', text: 'A quest', xp: 20, coins: 0, hp: 0, min: 0 });
+    w.render(); wk = d.querySelector('#view .panel.thisweek');
+    ok(wk.querySelectorAll('.chron p').length === 0 && wk.querySelector('.chron .cht') !== null, 'Sage names the week in one line; the sentences that repeated the rings are gone');
+    w.state.log.shift(); w.render(); wk = d.querySelector('#view .panel.thisweek');   // back to an empty week for the checks below
+    var caps = [].map.call(wk.querySelectorAll('.wring'), function (r) { var c = r.querySelector('.wd'); return c ? c.textContent : ''; });
+    ok(caps[0] === '' && caps[1] === '' && caps[2] === 'of 5h', 'ring captions: none on a first-week XP ring or on habits, the target on focus');
+    ok(/^\d+\/\d+$/.test(wk.querySelectorAll('.wring .wv')[1].textContent), 'the habits ring shows kept/possible as its number');
+    ok(v.querySelector('.moodstrip') === null && v.querySelector('.sleepchart') === null && v.querySelector('.xpchart .chartcap') === null, 'no mood row, sleep chart or nudge before anything was logged');
+    ok(v.querySelector('.panel.insights .sub') === null, 'the mood panel needs no subtitle');
+    ok(v.querySelector('.achhint') !== null && v.querySelector('.achhint').textContent.indexOf('title') >= 0, 'with no title yet, Achievements says the first one earns it');
+    ok(v.querySelectorAll('.streakcard .sn').length === 3 && v.querySelector('.heatcap').textContent.indexOf('Every day you earn XP') === 0, 'the streak panel shows active days as a number; an empty grid still explains itself');
+    // log a mood and some sleep, earn a title
+    var today = w.RPG.todayKey();
+    w.state.journal[today] = { mood: 'great', note: '' }; w.state.sleep[today] = { hours: 7.5, quality: 3 };
+    w.state.hero.title = 'Tester'; w.render(); v = d.querySelector('#view');
+    ok(v.querySelector('.moodstrip') !== null && v.querySelector('.sleepchart') !== null, 'the mood row and the sleep chart appear once logged');
+    ok(v.querySelector('.xpchart .chartcap').textContent === 'Sleep · 7.5h a night', 'the sleep caption is one figure: the average night this week');
+    ok(v.querySelector('.achhint') === null, 'the title hint goes once a title is earned');
+    // defeats are all-time, so they stay out of the week panel
+    w.state.counters.deaths = 1; w.render(); v = d.querySelector('#view');
+    ok(v.querySelector('.progress > .statgrid') !== null && v.querySelector('.panel.thisweek').textContent.indexOf('defeats') < 0, 'defeats and comebacks get their own row outside Last 7 days');
+    // focus with no life area reads "Untagged", not "· untagged"
+    var t0 = Date.now(); w.A.startFocus(w.state, { work: 25, brk: 0, now: t0 }); w.A.stopFocus(w.state, t0 + 25 * 60000); w.render();
+    ok([].some.call(d.querySelectorAll('.focuslegend span'), function (s) { return s.textContent === 'Untagged'; }), 'focus with no life area is labelled Untagged');
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nThe gold mine (batch 7)');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Miner', '🧙')); w.RPG.unlockAll(w.state);
+    w.state.counters.focusMin = 0; w.persist(); w.go('focus');
+    var vw = d.querySelector('#view .vaultwrap');
+    ok(vw !== null && vw.querySelector('svg.vaultart') !== null && vw.textContent.indexOf('Your first gold bar in 5h of focus') >= 0, 'the setup screen shows an empty vault and how long to the first gold bar');
+    ok(d.querySelectorAll('#view .vaultart rect').length > 0 && d.querySelector('#view').textContent.indexOf('Lifetime focus') < 0, 'the vault replaces the Lifetime focus line');
+    // a running session: the scene, its vein and the line under it
+    w.state.counters.focusMin = 290;
+    var t = Date.now();
+    w.A.startFocus(w.state, { work: 50, brk: 0, now: t - 12 * 60000 }); w.render();
+    var box = d.querySelector('#mineBox');
+    ok(box !== null && box.querySelector('svg.minescene:not(.still)') !== null, 'the running timer shows the miner at work');
+    ok(box.querySelectorAll('.mpick').length === 1 && box.querySelectorAll('.mdb rect').length === 5 && box.querySelectorAll('.mflash').length > 0, 'one pickaxe that turns at the shoulder, chips and a flash on the hit');
+    ok(box.querySelectorAll('.mbat').length === 1 && box.querySelector('.mvis .mhi') !== null && box.querySelector('.mbub .mbubt') !== null && box.querySelector('.mlamp') !== null && box.querySelector('.mglow') !== null, 'a bat, a visiting miner with a speech bubble, and a lantern with its light');
+    ok(!box.querySelector('svg').classList.contains('go-bat') && !box.querySelector('svg').classList.contains('go-visit'), 'neither shows up in the first minutes of a session');
+    ok(/^Next gold bar in \d/.test(d.querySelector('#focusMeta').textContent) && /\d+%/.test(d.querySelector('#minePct').textContent), 'the line under the scene says when the next gold bar comes; the share dug sits on the rock');
+    ok(box.textContent.indexOf('Vein') < 0 && box.textContent.indexOf('ingot') < 0, 'no veins or ingots on screen');
+    w.pauseFocusUI();
+    ok(d.querySelector('#mineBox svg.minescene.still') !== null, 'pausing stops the swing');
+    w.resumeFocusUI();
+    // stop and collect past the 5h mark: the ingot moment, queued like the others
+    w.stopFocus();
+    var ov = d.querySelector('#overlay');
+    // a moment already up (a new hero's first-quest screen) goes first; the ingot waits its turn
+    for (var k = 0; k < 4 && ov.classList.contains('show') && ov.textContent.indexOf('GOLD MINE') < 0; k++) w.closeOverlay();
+    ok(ov.classList.contains('show') && ov.textContent.indexOf('GOLD MINE') >= 0 && ov.textContent.indexOf('Gold bar mined') >= 0, 'banking the 5h mark shows Gold bar mined');
+    ok(ov.querySelector('.cer-vault svg.vaultart') !== null && ov.textContent.indexOf('Your vault holds 1 gold bar') >= 0, 'with the vault and its new count');
+    w.closeOverlay();
+    // the tenth ingot packs a chest
+    w.state.counters.focusMin = 2990; w.A.startFocus(w.state, { work: 50, brk: 0, now: Date.now() - 12 * 60000 }); w.stopFocus();
+    for (var k2 = 0; k2 < 4 && ov.classList.contains('show') && ov.textContent.indexOf('GOLD MINE') < 0; k2++) w.closeOverlay();
+    ok(d.querySelector('#overlay').textContent.indexOf('A chest of gold') >= 0, 'the tenth ingot is a chest of gold');
+    w.closeOverlay();
+    // Progress: the vault panel, the rule said once
+    w.go('stats');
+    var mp = d.querySelector('#view .panel.minepanel');
+    ok(mp !== null && mp.querySelector('svg.vaultart') !== null && mp.textContent.indexOf('10 gold bars in your vault') >= 0 && mp.textContent.indexOf('Every 5h of focus digs out one gold bar') >= 0, 'Progress has a Gold mine panel with the vault and the rule');
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nFocus screen rework (batch 7 follow-up)');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Chips', '🧙')); w.RPG.unlockAll(w.state);
+    var g1 = w.A.addGoal(w.state, { title: 'CFA certification' });
+    for (var i = 0; i < 6; i++) w.A.addQuest(w.state, { title: 'Side ' + i, diff: 'easy', skillId: null, due: null, recurring: false, days: null, main: null });
+    w.focusDraft = { label: '', skill: '', goal: '' }; w.focusMoreOpen = false; w.persist(); w.go('focus');
+    var v = d.querySelector('#view');
+    ok(v.querySelector('#fSkill') === null && v.querySelectorAll('.fchips[aria-label="Life area"] .fchip').length === w.state.skills.length, 'life areas are chips, one per area, not a drop-down');
+    var pc = v.querySelectorAll('.fchips[aria-label="Project or quest"] .fchip.proj');
+    ok(pc.length === w.FOCUS_CHIPS && pc[0].textContent.indexOf('CFA certification') >= 0, 'at most four project chips, main quests first');
+    var more = v.querySelector('.fchip.more');
+    ok(more !== null && /More \(\d+\)/.test(more.textContent) && v.querySelector('.fmore').hidden === true && v.querySelector('#fTask') !== null, 'the rest wait behind More, the full list hidden in the page');
+    more.click();
+    ok(d.querySelector('.fmore').hidden === false, 'More opens the full list');
+    var sk = d.querySelector('.fchips[aria-label="Life area"] .fchip'); sk.click();
+    ok(w.focusDraft.skill === w.state.skills[0].id && d.querySelector('.fchips[aria-label="Life area"] .fchip.on') !== null, 'tapping a life area picks it');
+    d.querySelector('.fchips[aria-label="Life area"] .fchip.on').click();
+    ok(w.focusDraft.skill === '', 'tapping it again clears it');
+    d.querySelector('.fchip.proj').click(); d.querySelector('.fchips[aria-label="Life area"] .fchip').click();
+    d.querySelector('#fLabel').value = 'Essay draft';
+    w.startFocus();
+    var f = w.state.activeFocus;
+    ok(f && f.goalId === g1.id && f.skillId === w.state.skills[0].id, 'Start uses the picked chips');
+    // the running screen: time, a phase bar, the mine, no running pay
+    v = d.querySelector('#view');
+    ok(v.querySelector('.focusbox.work #countdown.ftime') !== null && v.querySelector('#phaseBar') !== null && v.querySelector('.focusbox.work #mineBox svg.minescene') !== null, 'the work screen is the time, a phase bar and the mine');
+    ok(v.textContent.indexOf('banked so far') < 0 && v.textContent.indexOf('docked player') < 0, 'no running pay and no music note');
+    ok(v.textContent.indexOf('Fighting') < 0 && v.querySelector('.ftask .ftn').textContent === 'Essay draft', 'the top line names the task');
+    ok(v.querySelector('.sesh') === null && v.querySelector('.phase') === null && v.querySelectorAll('.fbtns .btn').length === 2 && v.querySelector('.fextra .zenbtn') !== null, 'kept simple: no stats row or phase banner, two buttons, the view options as links');
+    // full focus
+    v.querySelector('.zenbtn').click();
+    ok(w.zenOn === true && d.querySelector('#zen #zenScene svg.minescene') !== null && d.querySelector('#zen #zenTime') !== null && d.body.classList.contains('zenon'), 'Full focus shows only the mine and the time');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
+    ok(w.zenOn === false && d.querySelector('#zen') === null, 'Esc leaves full focus');
+    w.zenOpen(); f.phaseEnd = Date.now() - 10; w.checkFocus();
+    ok(w.zenOn === false && d.querySelector('#zen') === null && w.state.activeFocus.awaitingBreak, 'the end of the work phase closes full focus for the break alarm');
+    if (d.querySelector('#overlay.show')) w.closeOverlay();
+    ok(d.querySelector('#view .bellbox') !== null && d.querySelector('#view .bellwrap') === null, 'the break bell stands upright in its own box');
+    // the docked player shows one headphone, not two
+    w.state.settings.music = 'lofi'; w.syncMusicPlayer();
+    var mt = d.querySelector('#smlmusic .mp-t');
+    ok(!mt || mt.textContent.split('🎧').length === 2, 'the music dock title carries its icon once');
+    w.hideMusicPlayer && w.hideMusicPlayer(); w.state.settings.music = 'none';
+    w.A.stopFocus(w.state); w.focusDraft = { label: '', skill: '', goal: '' }; w.focusMoreOpen = false;
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nSwitch task and the vein updating in place');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Switch', '🧙')); w.RPG.unlockAll(w.state);
+    var g = w.A.addGoal(w.state, { title: 'Thesis' });
+    w.persist(); w.go('focus');
+    w.A.startFocus(w.state, { work: 50, brk: 10, now: Date.now() - 20 * 60000, label: 'Reading' }); w.render();
+    var svg = d.querySelector('#mineBox svg');
+    w.state.counters.focusMin += 37; w.mineSeen = null; w.mineTick();
+    ok(d.querySelector('#mineBox svg') === svg, 'a new minute redraws the vein in place, so the swing and a visitor carry on');
+    ok(d.querySelector('#view .ftask .swbtn') !== null && d.querySelector('#view .ftask .ftn').textContent === 'Reading', 'the top line names the task, with Switch beside it');
+    d.querySelector('#view .swbtn').click();
+    var sh = d.querySelector('#modal.show .switchsheet');
+    ok(sh !== null && sh.textContent.indexOf('20 min so far are collected') >= 0 && sh.querySelector('.fchip.proj') !== null, 'the sheet says what happens to the time so far and offers the chips');
+    var pc = [].filter.call(sh.querySelectorAll('.fchip.proj'), function (b) { return b.textContent.indexOf('Thesis') >= 0; })[0];
+    pc.click();
+    ok(d.querySelector('#modal.show .switchsheet .fchip.proj.on') !== null, 'picking a chip redraws the sheet, not the page');
+    d.querySelector('#swLabel').value = 'Chapter 2';
+    var logs = w.state.log.length;
+    w.doSwitchTask();
+    var f = w.state.activeFocus;
+    ok(f && f.phase === 'work' && f.label === 'Chapter 2' && f.goalId === g.id, 'the timer keeps going, now for the new task');
+    ok(w.state.log.length > logs && w.state.log[0].text.indexOf('Reading') >= 0 && Math.floor(w.A.focusWorkedMs(w.state) / 60000) === 0, 'the 20 minutes before were collected for the old task');
+    ok(d.querySelector('#modal').classList.contains('show') === false || d.querySelector('#modal .switchsheet') === null, 'the sheet closes');
+    w.A.stopFocus(w.state); w.focusDraft = { label: '', skill: '', goal: '' };
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nThe mine comes alive on a schedule; the vault has goals; music tiles');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Life', '🧙')); w.RPG.unlockAll(w.state);
+    w.state.settings.music = 'none'; w.persist(); w.go('focus');
+    // music: one row closed, tiles in groups when open, a pick closes it
+    var cur = d.querySelector('#view .mcur');
+    ok(cur !== null && cur.textContent.indexOf('Silence') >= 0 && d.querySelector('#fMusic') === null, 'music is one row with the current choice, not a drop-down');
+    cur.click();
+    var tiles = d.querySelectorAll('#modal.show .musicsheet .mtile');
+    ok(tiles.length === Object.keys(w.MUSIC).length && d.querySelectorAll('#modal .mgl').length === 3 && d.querySelector('#view .mtiles') === null, 'Change opens a sheet with every choice as a tile, so the screen does not grow');
+    ok(w.MUSIC.craft.icon !== w.MUSIC.valhalla.icon && w.PX.forEmoji(w.MUSIC.craft.icon) !== w.PX.forEmoji(w.MUSIC.valhalla.icon), 'Minecraft and Valhalla have different icons');
+    ok(['jazz', 'piano', 'classical', 'rain', 'brown'].every(function (k) { return !!w.MUSIC[k]; }), 'new genres: jazz, piano, classical, rain and brown noise');
+    w.pickMusic('jazz');
+    ok(w.state.settings.music === 'jazz' && d.querySelector('#view .mcur').textContent.indexOf('Jazz') >= 0 && !d.querySelector('#modal').classList.contains('show'), 'picking a tile chooses it and closes the sheet');
+    ok(d.querySelector('#view .fstartbar .fstart') !== null, 'Start sits in a bar that stays in reach');
+    w.pickMusic('brown');
+    w.A.startFocus(w.state, { work: 50, brk: 10, now: Date.now() - 60000 }); w.render();
+    var dock = d.querySelector('#smlmusic');
+    ok(dock !== null && dock.classList.contains('genonly') && dock.querySelector('iframe') === null && dock.textContent.indexOf('Brown noise') >= 0, 'brown noise plays with no video: a small bar with its name');
+    w.hideMusicPlayer(); w.render();
+    ok(d.querySelector('#smlmusic') === null, 'its x stops it for the rest of the session');
+    w.state.settings.music = 'none';
+    // the bat at 3 minutes, the visitor at 10, each once per slot
+    var f = w.state.activeFocus, now = Date.now();
+    f.phaseEnd = now + (50 - 4) * 60000; w.render();
+    var svg = d.querySelector('#mineBox svg'); w.mineLife();
+    ok(svg.classList.contains('go-bat') && !svg.classList.contains('go-visit'), 'the bat comes once 3 minutes are worked');
+    svg.classList.remove('go-bat'); w.mineLife();
+    ok(!svg.classList.contains('go-bat'), 'and not again in the same 5-minute slot');
+    f.phaseEnd = now + (50 - 11) * 60000; w.mineLife();
+    var said = d.querySelector('#mineBox .mbubt').textContent;
+    ok(svg.classList.contains('go-visit') && (w.MINER_LINES.indexOf(said) >= 0 || w.minerMomentLines().indexOf(said) >= 0), 'the visitor comes 10 minutes in, with a line');
+    var lines = {};
+    for (var i = 0; i < 12; i++) { w.mineGo('visit'); lines[d.querySelector('#mineBox .mbubt').textContent] = 1; }
+    ok(Object.keys(lines).length >= 4, 'his line changes from one visit to the next');
+    // lines that fit the moment
+    var rnd = w.Math.random, keepBrk = f.brk, keepMin = w.state.counters.focusMin;
+    f.brk = 10; f.phaseEnd = Date.now() + 3 * 60000;
+    ok(w.minerMomentLines().indexOf('Break soon?') >= 0, 'with the break 3 minutes away, Break soon? fits');
+    f.phaseEnd = Date.now() + 30 * 60000;
+    ok(w.minerMomentLines().indexOf('Break soon?') < 0 && w.MINER_LINES.indexOf('Break soon?') < 0 && w.MINER_LINES.indexOf('Almost a bar!') < 0, 'otherwise it is not said: Break soon? and Almost a bar! are no longer picked at random');
+    w.state.counters.focusMin = 290 - Math.floor(w.A.focusWorkedMs(w.state) / 60000);
+    ok(w.minerMomentLines().indexOf('Almost a bar!') >= 0, 'ten minutes from a gold bar, Almost a bar! fits');
+    w.mineLastLine = ''; w.Math.random = function () { return 0.1; };
+    ok(w.minerMomentLines().indexOf(w.minerLine()) >= 0, 'two visits in three pick a line that fits the moment');
+    w.Math.random = function () { return 0.9; };
+    ok(w.MINER_LINES.indexOf(w.minerLine()) >= 0, 'the third, any line');
+    w.Math.random = rnd; f.brk = keepBrk; w.state.counters.focusMin = keepMin; f.phaseEnd = Date.now() + (50 - 11) * 60000;
+    // the vault: the pickaxe now, the next one; the miner swings its colour
+    w.A.stopFocus(w.state);
+    w.state.counters.focusMin = 3 * 300; w.render();
+    var goal = d.querySelector('#view .vaultgoal');
+    ok(goal !== null && goal.textContent.indexOf('Gold pickaxe') >= 0 && goal.textContent.indexOf('Next: Emerald pickaxe in 2 gold bars') >= 0, 'the vault shows the pickaxe earned and the next one, with what is left');
+    w.A.startFocus(w.state, { work: 50, brk: 10, now: Date.now() - 60000 }); w.render();
+    var pickFill = [].map.call(d.querySelectorAll('#mineBox .mpick rect, #mineBox .mpick g'), function (e) { return e.getAttribute('fill'); }).join(',');
+    ok(pickFill.indexOf('#ffd36b') >= 0, 'the miner swings the gold pickaxe');
+    w.A.stopFocus(w.state);
+    // a session that brings a new pickaxe says so
+    w.state.counters.focusMin = 4 * 300 + 290; w.A.startFocus(w.state, { work: 50, brk: 0, now: Date.now() - 15 * 60000 }); w.stopFocus();
+    var ov = d.querySelector('#overlay');
+    for (var k = 0; k < 4 && ov.classList.contains('show') && ov.textContent.indexOf('GOLD MINE') < 0; k++) w.closeOverlay();
+    ok(ov.textContent.indexOf('New: Emerald pickaxe') >= 0, 'the gold bar that earns a pickaxe announces it');
+    w.closeOverlay();
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nProject or quest at the start of a session, as a new user meets it');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Picker', '🧙')); w.RPG.unlockAll(w.state);
+    var mind = w.state.skills[0];
+    var cfa = w.A.addGoal(w.state, { title: 'CFA certification' });
+    var s1 = w.A.addQuest(w.state, { title: 'Ethics reading', main: cfa.id, skillId: mind.id });
+    w.A.addQuest(w.state, { title: 'Mock exam 1', main: cfa.id });
+    var side = w.A.addQuest(w.state, { title: 'Pitch deck', diff: 'easy', skillId: null, due: null, recurring: false, days: null, main: null });
+    w.focusDraft = { label: '', skill: '', goal: '' }; w.focusMoreOpen = false; w.persist(); w.go('focus');
+    ok(d.querySelector('#view .fsteps') === null, 'no step row until a main quest is picked');
+    [].filter.call(d.querySelectorAll('#view .fchip.proj'), function (b) { return b.textContent.indexOf('CFA') >= 0; })[0].click();
+    var steps = d.querySelectorAll('#view .fsteps .fchip.step');
+    ok(steps.length === 2 && d.querySelector('#view .fsteps').textContent.indexOf('Ethics reading') >= 0, 'picking a main quest shows its open steps to choose from');
+    steps[0].click();
+    ok(w.focusDraft.goal === 'q:' + s1.id && d.querySelector('#view .fchip.proj.on').textContent.indexOf('CFA') >= 0 && d.querySelector('#view .fsteps .fchip.step.on') !== null, 'picking a step keeps the main quest lit and lights the step');
+    ok(w.focusDraft.skill === mind.id, 'and picks the step\'s life area when none was chosen');
+    d.querySelector('#view .fsteps .fchip.step.on').click();
+    ok(w.focusDraft.goal === 'g:' + cfa.id, 'tapping the step again goes back to the main quest');
+    // a step preselected from its row shows as the main quest plus the step, not a stray chip
+    w.focusDraft = { label: '', skill: '', goal: 'q:' + s1.id }; w.render();
+    ok([].every.call(d.querySelectorAll('#view .fchip.proj'), function (b) { return b.textContent.indexOf('↳') < 0; }) && d.querySelector('#view .fsteps .fchip.step.on') !== null, 'a step chosen from its row appears under its main quest');
+    // a plain side quest says where its time goes
+    w.focusDraft = { label: '', skill: '', goal: '' }; w.render();
+    [].filter.call(d.querySelectorAll('#view .fchip.proj'), function (b) { return b.textContent.indexOf('Pitch deck') >= 0; })[0].click();
+    ok(d.querySelector('#fProj').textContent.indexOf('Pitch deck') >= 0 && d.querySelector('#fProj').textContent.indexOf('first focus session') >= 0, 'a quest in no project still gets a line under the chips');
+    // and the session starts for exactly what was picked
+    w.startFocus();
+    ok(w.state.activeFocus && w.state.activeFocus.questId === side.id && !w.state.activeFocus.goalId, 'Start runs the session for the picked quest');
+    w.A.stopFocus(w.state); w.focusDraft = { label: '', skill: '', goal: '' };
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nFloating timer (picture in picture)');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Floater', '🧙')); w.RPG.unlockAll(w.state); w.state.settings.music = 'none';
+    w.A.startFocus(w.state, { work: 50, brk: 10, now: Date.now() - 5 * 60000 }); w.persist(); w.go('focus');
+    ok(d.querySelector('#view .pipbtn') === null, 'no Floating timer button where the browser cannot float a video (here, and in Firefox)');
+    // the floating window shows the time only: what you are on, the digits, the bar (the mine stays in the app)
+    var drawn = [], fills = 0;
+    var fake = { fillRect: function () { fills++; }, fillText: function (t) { drawn.push(String(t)); }, measureText: function (t) { return { width: String(t).length * 9 }; },
+      beginPath: function () {}, roundRect: function () {}, rect: function () {}, fill: function () { fills++; } };
+    w.pip.ctx = fake; w.pipDraw(); w.pip.ctx = null;
+    ok(drawn.length === 2 && drawn[0] === 'Focus' && /^\d+:\d\d$/.test(drawn[1]) && fills <= 3 && typeof w.PX.paintMine === 'undefined', 'the floating timer paints the task, the digits and a bar, and no mine');
+    // pretend to be a browser that can (Chrome, Edge, Safari)
+    var CP = w.HTMLCanvasElement.prototype, VP = w.HTMLVideoElement.prototype, MP = w.HTMLMediaElement.prototype;
+    var saved = { cs: CP.captureStream, rp: VP.requestPictureInPicture, play: MP.play, en: Object.getOwnPropertyDescriptor(d, 'pictureInPictureEnabled'), wk: w.Worker };
+    var asked = 0, stopped = 0;
+    CP.captureStream = function () { return { getTracks: function () { return [{ stop: function () { stopped++; } }]; } }; };
+    VP.requestPictureInPicture = function () { asked++; return Promise.resolve(); };
+    MP.play = function () { return Promise.resolve(); };
+    Object.defineProperty(d, 'pictureInPictureEnabled', { value: true, configurable: true });
+    w.Worker = function () { this.terminate = function () {}; };
+    w.render();
+    var btn = d.querySelector('#view .pipbtn');
+    ok(btn !== null && btn.textContent.indexOf('Floating timer') === 0 && btn.getAttribute('aria-keyshortcuts') === 'P', 'where it can, the running timer offers Floating timer (key P)');
+    w.pipPrepare();
+    ok(d.querySelector('video.pipvideo') !== null && d.querySelector('video.pipvideo').muted, 'a muted video is ready in the page before the tap');
+    btn.click();
+    ok(asked === 1, 'the tap asks the browser to float it');
+    w.pipEntered();
+    ok(w.pip.on === true, 'the floating window is open');
+    w.stopFocus();
+    ok(d.querySelector('video.pipvideo') === null && stopped >= 1 && w.pip.on === false, 'stopping the session closes the floating timer and frees the stream');
+    if (d.querySelector('#overlay.show')) w.closeOverlay();
+    // put the real (missing) browser features back
+    if (saved.cs) CP.captureStream = saved.cs; else delete CP.captureStream;
+    if (saved.rp) VP.requestPictureInPicture = saved.rp; else delete VP.requestPictureInPicture;
+    MP.play = saved.play;
+    if (saved.en) Object.defineProperty(d, 'pictureInPictureEnabled', saved.en); else delete d.pictureInPictureEnabled;
+    w.Worker = saved.wk;
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nDone with it? and the scene keeping a visit through a redraw');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Finisher', '🧙')); w.RPG.unlockAll(w.state); w.state.settings.music = 'none';
+    w.state.firstQuestCelebrated = true;
+    var q = w.A.addQuest(w.state, { title: 'Write intro', diff: 'normal', skillId: null, due: null, recurring: false, days: null, main: null });
+    var g = w.A.addGoal(w.state, { title: 'Thesis' });
+    w.persist(); w.go('focus');
+    // a session on a quest ends with the question
+    w.A.startFocus(w.state, { work: 50, brk: 0, now: Date.now() - 12 * 60000, questId: q.id }); w.render();
+    w.stopFocus(); for (var k = 0; k < 4 && d.querySelector('#overlay.show'); k++) w.closeOverlay();
+    var ask = d.querySelector('#view .doneask');
+    ok(ask !== null && ask.textContent.indexOf('Done with Write intro?') === 0, 'stopping a session on a quest asks: Done with it?');
+    var coins = w.state.hero.coins;
+    ask.querySelector('.btn.go').click();
+    for (var k2 = 0; k2 < 4 && d.querySelector('#overlay.show'); k2++) w.closeOverlay();
+    ok(!!q.doneOn && w.state.hero.coins > coins && d.querySelector('#view .doneask') === null, 'Mark it done clears the quest with its pay, and the question goes');
+    // Not yet leaves it open
+    var q2 = w.A.addQuest(w.state, { title: 'Edit draft', diff: 'easy', skillId: null, due: null, recurring: false, days: null, main: null });
+    w.A.startFocus(w.state, { work: 50, brk: 0, now: Date.now() - 8 * 60000, questId: q2.id }); w.render();
+    w.stopFocus(); for (var k3 = 0; k3 < 4 && d.querySelector('#overlay.show'); k3++) w.closeOverlay();
+    d.querySelector('#view .doneask .btn.ghost').click();
+    ok(!q2.doneOn && d.querySelector('#view .doneask') === null, 'Not yet leaves the quest open and drops the question');
+    // a main quest is not asked
+    w.A.startFocus(w.state, { work: 50, brk: 0, now: Date.now() - 8 * 60000, goalId: g.id }); w.render();
+    w.stopFocus(); for (var k4 = 0; k4 < 4 && d.querySelector('#overlay.show'); k4++) w.closeOverlay();
+    ok(d.querySelector('#view .doneask') === null, 'a session on a main quest asks nothing (its steps finish it)');
+    // the Switch task sheet asks the same as a tick box
+    w.A.startFocus(w.state, { work: 50, brk: 10, now: Date.now() - 9 * 60000, questId: q2.id, label: 'Editing' }); w.render();
+    w.openSwitchTask();
+    var tick = d.querySelector('#modal .switchsheet #swDone');
+    ok(tick !== null && d.querySelector('#modal .swdone').textContent.indexOf('Edit draft') >= 0, 'Switch task offers: I finished Edit draft');
+    tick.checked = true; tick.dispatchEvent(new w.Event('change'));
+    d.querySelector('#swLabel').value = 'Something else';
+    w.doSwitchTask(); for (var k5 = 0; k5 < 4 && d.querySelector('#overlay.show'); k5++) w.closeOverlay();
+    ok(!!q2.doneOn && w.state.activeFocus && w.state.activeFocus.label === 'Something else' && w.state.activeFocus.phase === 'work', 'ticked, the quest is cleared and the timer carries on for the new task');
+    // a redrawn scene picks up a visit already on its way (the floating timer still shows it)
+    w.mineGo('visit');
+    ok(d.querySelector('#mineBox svg').classList.contains('go-visit') && w.mineEvents.visit != null && w.mineEvents.line.length > 1, 'a visit is recorded with its line');
+    w.render();
+    ok(d.querySelector('#mineBox svg').classList.contains('go-visit') && d.querySelector('#mineBox .mbubt').textContent === w.mineEvents.line, 'after a redraw the page still shows him, with the same line');
+    w.A.stopFocus(w.state); w.focusDoneAsk = null; w.mineEvents = { bat: null, visit: null, line: '' };
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nKeyboard shortcuts on the Focus screen');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Keys', '🧙')); w.RPG.unlockAll(w.state); w.state.settings.music = 'none';
+    w.focusDraft = { label: '', skill: '', goal: '' }; w.persist(); w.go('focus');
+    function key(k, target) { var ev = new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); (target || d.body).dispatchEvent(ev); return ev; }
+    // Enter in the task field starts the session
+    var lab = d.querySelector('#fLabel'); lab.value = 'Reading'; key('Enter', lab);
+    ok(w.state.activeFocus && w.state.activeFocus.label === 'Reading', 'Enter in the task field starts the session');
+    ok(d.querySelector('#view kbd') === null && d.querySelector('#view .btn[aria-keyshortcuts="Space"]').title.indexOf('(Space)') >= 0 && d.querySelector('#view .swbtn').getAttribute('aria-keyshortcuts') === 'S', 'no keycaps printed on the buttons: each key is in its tooltip');
+    key(' ');
+    ok(!!w.state.activeFocus.pausedAt, 'Space pauses');
+    key(' ');
+    ok(!w.state.activeFocus.pausedAt, 'Space again resumes');
+    key('f');
+    ok(w.zenOn === true, 'F opens full focus');
+    key('F');
+    ok(w.zenOn === false, 'F again leaves it');
+    key('f'); key(' ');
+    ok(w.zenOn === false && !!w.state.activeFocus.pausedAt, 'Space in full focus pauses and leaves it (it has no pause button)');
+    key(' ');
+    key('s');
+    ok(d.querySelector('#modal.show .switchsheet') !== null, 'S opens Switch task');
+    var before = !!w.state.activeFocus.pausedAt;
+    key(' ', d.querySelector('#swLabel')); key('f', d.querySelector('#swLabel'));
+    ok(!!w.state.activeFocus.pausedAt === before && w.zenOn === false, 'typing in a field, or with a sheet open, triggers nothing');
+    w.closeModal();
+    key('?');
+    ok(d.querySelector('#modal.show .keysheet') !== null && d.querySelectorAll('#modal .keylist dt').length === w.FOCUS_KEYS.length, '? lists the shortcuts');
+    w.closeModal();
+    var ev = new w.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }); d.body.dispatchEvent(ev);
+    ok(w.zenOn === false && !ev.defaultPrevented, 'with Ctrl or Cmd held the browser keeps its own shortcut');
+    w.go('today'); key(' ');
+    ok(!w.state.activeFocus.pausedAt, 'off the Focus screen, Space is left alone');
+    w.A.stopFocus(w.state); w.focusDraft = { label: '', skill: '', goal: '' };
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nThe daily focus goal on the Focus screen');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Goaler', '🧙')); w.RPG.unlockAll(w.state); w.state.settings.music = 'none';
+    w.state.firstQuestCelebrated = true; w.persist(); w.go('focus');
+    var dg = d.querySelector('#view .fsetup-top #dayGoal');
+    ok(dg !== null && dg.textContent === '0m / 1h today' && dg.querySelector('.dgbar') !== null && d.querySelector('#view svg.dgring') === null, 'the setup title carries today against the goal, with a thin bar, no ring');
+    dg.click();
+    var chips = d.querySelectorAll('#modal.show .goalsheet .fchip');
+    ok(chips.length === w.RPG.FOCUS_GOALS.length && chips[0].textContent === 'Off', 'Change offers Off to 4h');
+    w.pickFocusGoal(120);
+    ok(w.state.settings.focusGoal === 120 && d.querySelector('#view #dayGoal').textContent.indexOf('/ 2h today') >= 0, 'picking 2h sets it');
+    w.openGoalSheet(); w.pickFocusGoal(0);
+    ok(d.querySelector('#view #dayGoal') === null && d.querySelector('#view .dgbtn.off').textContent === 'Set a daily goal', 'off, only a quiet link to set one remains');
+    w.openGoalSheet(); w.pickFocusGoal(60);
+    // the running timer counts the session; reaching it mid-way is said once
+    w.A.startFocus(w.state, { work: 90, brk: 0, now: Date.now() - 40 * 60000 }); w.render();
+    ok(d.querySelector('#view #focusMeta').textContent.indexOf('Today 40m of 1h') >= 0, 'the running timer shows today with the session counted');
+    w.dayGoalToldOn = null; w.state.activeFocus.phaseEnd -= 25 * 60000; w.mineSeen = null; w.mineTick();
+    ok([].some.call(d.querySelectorAll('#toasts .toast'), function (t) { return t.textContent.indexOf('Daily focus goal reached') >= 0; }) && d.querySelector('#view #focusMeta').textContent.indexOf('Goal met: 1h 5m today') >= 0, 'crossing it while working says so, and the line says Goal met');
+    // collecting it brings the moment
+    w.stopFocus();
+    var ov = d.querySelector('#overlay'), seen = false;
+    for (var k = 0; k < 6 && ov.classList.contains('show'); k++) { if (ov.textContent.indexOf('DAILY FOCUS GOAL') >= 0) { seen = true; break; } w.closeOverlay(); }
+    ok(seen && ov.textContent.indexOf('1 day in a row') >= 0, 'collecting it: Goal reached, 1 day in a row');
+    if (ov.classList.contains('show')) w.closeOverlay();
+    ok(d.querySelector('#view #dayGoal.met') !== null && d.querySelector('#view #dayGoal .dgbar i').style.width === '100%', 'the setup then shows the bar full');
+    w.openGoalSheet();
+    ok(d.querySelector('#modal.show .dgstreak').textContent === 'Streak 1 day · best 1', 'the goal sheet shows the streak');
+    w.closeModal();
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nMine sounds (off by default)');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Clinker', '🧙')); w.RPG.unlockAll(w.state); w.state.settings.music = 'none';
+    w.state.firstQuestCelebrated = true; w.persist(); w.go('focus');
+    ok(w.state.settings.mineSounds === false, 'a new hero starts with the mine quiet');
+    // a stand-in for the browser's audio, counting the tones made
+    var made = 0, savedAC = w.AudioContext;
+    function param() { return { value: 0, setValueAtTime: function () {}, exponentialRampToValueAtTime: function () {} }; }
+    function node() { return { connect: function () {}, disconnect: function () {}, start: function () {}, stop: function () {}, gain: param(), frequency: param(), type: '' }; }
+    w.AudioContext = function () {
+      this.state = 'running'; this.currentTime = 0; this.sampleRate = 8000; this.destination = {};
+      this.createGain = node; this.createBiquadFilter = node; this.createBufferSource = node;
+      this.createOscillator = function () { made++; return node(); };
+      this.createBuffer = function (c, n) { return { getChannelData: function () { return new Float32Array(n); } }; };
+    };
+    w.AC = null;
+    w.A.startFocus(w.state, { work: 50, brk: 10, now: Date.now() - 6 * 60000 }); w.render();
+    var b = d.querySelector('#mineBox .minehud #mineSnd');
+    ok(b !== null && b.getAttribute('aria-pressed') === 'false' && d.querySelector('#mineBox .minehud #minePct') !== null, 'a speaker sits on the mine next to the share dug, off');
+    b.click();
+    ok(w.state.settings.mineSounds === true && d.querySelector('#mineSnd').getAttribute('aria-pressed') === 'true' && w.mineSnd.timer !== null, 'tapping it turns the sounds on');
+    ok(made >= 3 && w.mineSnd.next % w.MINE_SWING_MS === w.MINE_HIT_AT, 'clinks are lined up on the hit of the swing');
+    w.pauseFocusUI(); w.mineSoundsSync();
+    ok(w.mineSnd.timer === null && w.mineSnd.out === null, 'a pause silences the mine at once');
+    w.resumeFocusUI(); w.mineSoundsSync();
+    ok(w.mineSnd.timer !== null, 'resuming brings them back');
+    var ev = new w.KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true }); d.body.dispatchEvent(ev);
+    ok(w.state.settings.mineSounds === false && w.mineSnd.timer === null, 'M turns them off again');
+    w.A.stopFocus(w.state); w.mineSoundsStop();
+    w.AudioContext = savedAC; w.AC = null;
     w.state = keep; w.persist(); w.render();
   })();
 

@@ -92,6 +92,8 @@
     info: ['...#.../......./..##.../...#.../...#.../...#.../..###..', null],
     link: ['.##..../#..#.../#..###./.###..#/...#..#/....##./.......', null],
     clip: ['..###../#######/#.....#/#.###.#/#.....#/#.###.#/#######', null],
+    /* quest folders (batch 4): a tab on top, an outline body */
+    folder: ['......./###..../#######/#.....#/#.....#/#.....#/#######', null],
     chat: ['#######/#.....#/#.#.#.#/#.....#/#######/.##..../.#.....', null],
     mail: ['......./#######/##...##/#.#.#.#/#..#..#/#.....#/#######', null],
     phone: ['.#####./.#...#./.#...#./.#...#./.#...#./.##.##./.#####.', null],
@@ -107,6 +109,10 @@
     dumbbell: ['......./#.....#/##...##/#######/##...##/#.....#/.......', null],
     music: ['..#####/..#...#/..#...#/.##..##/###.###/###.###/.#...#.', null],
     headphones: ['.#####./#.....#/#.....#/##...##/##...##/##...##/.......', null],
+    /* the Rain and Brown noise tiles of the music picker */
+    rain: ['..###../.#####./#######/......./.b..b../b..b..b/..b..b.', { '#': '#dfe6ee', b: '#8fb8ff' }],
+    wave: ['...#.../.#.#.../.#.#.#./##.#.##/.#.#.#./.#.#.../...#...', { '#': '#b07a46' }],
+    block: ['#######/g#gg#g#/bgbbgbb/bbbBbbb/bBbbbBb/bbbbBbb/bBbbbbb', { '#': '#7fe0a8', g: '#3fae74', b: '#9a6a3e', B: '#6e4a2c' }],
     laptop: ['......./.#####./.#...#./.#...#./.#####./#######/.......', null],
     scale: ['...#.../#######/#..#..#/#..#..#/##.#.##/...#.../.#####.', null],
     cup: ['.#.#.../......./######./#####.#/######./#####../.###...', null],
@@ -210,11 +216,11 @@
     '☁': 'cloud', '▶': 'play', '◀': 'back', '⏸': 'pause', '⏹': 'stop', '⏭': 'play', '⧉': 'upRight', '🧙': 'hat', '🧪': 'potion', '🔬': 'potion',
     '🧑‍🔬': 'potion', '🔔': 'bell', '🔕': 'bellOff', '🔊': 'sound', '🔇': 'mute', '🤝': 'people',
     '⚔': 'sword', '🗡': 'sword', '🤺': 'sword', '🛏': 'bed', '🛌': 'bed', '😴': 'zzz', '💤': 'zzz',
-    '✎': 'pencil', '✍': 'pencil', '⏳': 'hourglass', '🕕': 'clock', '📔': 'book', '📚': 'book', '📖': 'book',
+    '✎': 'pencil', '✍': 'pencil', '⏳': 'hourglass', '🕕': 'clock', '📔': 'book', '📁': 'folder', '📂': 'folder', '🗂': 'folder', '📚': 'book', '📖': 'book',
     '🎯': 'target', '🛡': 'shield', '⚙': 'gear', '🕯': 'candle', '🔁': 'repeat', '♻': 'repeat', '📌': 'pin',
     '📅': 'calendar', '🗓': 'calendar', '🎮': 'gamepad', '↩': 'undo', '🗑': 'trash', '💪': 'dumbbell',
     '🏋': 'dumbbell', '🎨': 'palette', '🩸': 'dropRed', '💧': 'dropBlue', '🕶': 'shades', '🧠': 'brain',
-    '💼': 'briefcase', '💎': 'gem', '🎧': 'headphones', '🎵': 'music', '🎸': 'music', '🎹': 'music',
+    '💼': 'briefcase', '💎': 'gem', '🎧': 'headphones', '🎵': 'music', '🎸': 'music', '🎹': 'music', '🎻': 'music', '🌧': 'rain', '🟤': 'wave', '🧱': 'block',
     '🛍': 'bag', '🛒': 'bag', '🧞': 'lamp', '⚠': 'warn', '🏕': 'tent', '⛺': 'tent', '🎉': 'party',
     '💻': 'laptop', '🧑‍💻': 'laptop', '👑': 'crown', '🚀': 'rocket', '🧑‍🚀': 'rocket', '📋': 'clip',
     '📝': 'clip', '🧭': 'compass', '💬': 'chat', '🗣': 'chat', '📣': 'chat', '🪓': 'hammer', '⛏': 'hammer',
@@ -541,6 +547,229 @@
     }
   };
   PX.BUILDER = BUILDER;
+
+  /* ---------- the gold mine (focus reward) ----------
+     A miner digs a gold vein while a focus session runs; every 5 hours of
+     focus is one ingot, kept in the vault (RPG.mine in core.js does the
+     sums, this only draws). Inline SVG, not a symbol: the vein changes every
+     few minutes.
+
+     The scene is a 48 by 26 grid: the miner stands on the left (his drawing is
+     MINER, 18 by 16, placed at x 10, y 8), the rock wall fills x 28 to 47, the
+     floor is the last two rows. In MINE_WALL a "v" is a vein tile: lit (gold)
+     once dug, dull ore before. They light in VEIN_ORDER, from where the pick
+     lands, inward. Change a "v" to "r" and the vein simply has one tile
+     fewer; nothing else depends on the count.
+
+     The swing. PICK is the arm and the pickaxe drawn once, at the moment of
+     the hit: the point lands at x 29, y 15, inside the ore (keep that tile a
+     "v" in MINE_WALL). styles.css turns the whole piece around the shoulder
+     (x 21, y 17.5): raised over the shoulder, a fast swing down, a small
+     recoil, then a slow pull back. One drawing turned, not several frames,
+     so the pick keeps its shape all the way. It is drawn in front of the
+     miner (behind him, the tile gaps let it show through his head). Its head
+     takes the colour of the pickaxe the vault has earned (PICK_COLORS). On
+     the hit, chips fly (.mdb, each with its own --dx/--dy), the struck tiles
+     flash (.mflash) and the rock shakes (.mwall).
+
+     Life around him: a lantern hanging from a beam at the top left, with a
+     soft flickering light; a bat that flies in from the left and turns back
+     before the rock (.mbat); and another miner in a red helmet who walks in
+     from the left, waves and says something (.mvis, his bubble .mbub). The
+     bat and the visitor only move when app.js adds go-bat or go-visit to the
+     svg (mineLife: the bat from 3 minutes into a session then every 5, the
+     visitor from 10 then every 15). The class "still" on the svg stops all
+     of it (setup screen, Progress, paused). */
+  var MINE_PAL = {
+    y: '#ffd36b', Y: '#d9a23a', L: '#fff6cc', s: '#f3c9a0', S: '#d9a77c', e: '#2a1f18',
+    h: '#5d8fd6', H: '#3f6aa8', p: '#7a5534', P: '#4a3422', w: '#b07a46', m: '#c9d3de', M: '#8b97a6',
+    r: '#4a4058', R: '#3a3247', f: '#3a2f2a', F: '#55463c',
+    q: '#e06a5a', Q: '#b04a3e', g: '#5fb07a', G: '#3f8a5a', k: '#6d6280', x: '#15121b'
+  };
+  var MINER = [
+    '..................', '..................', '....yyyyy.........', '...yyyyyyyL.......',
+    '..YYYYYYYYY.......', '....sssses........', '....sssssS........', '.....ssss.........',
+    '....hhhhhh........', '...hhhhhhhh.......', '...hhhhhhhh.......', '...HhhhhhhH.......',
+    '....pppppp........', '....pp..pp........', '....pp..pp........', '...PPP..PPP.......'];
+  /* arm and pickaxe at the hit, x 21 to 29, y 11 to 17 */
+  var PICK = ['....Mm...', '.....mm..', '.....wmm.', '....w..mm', '...w....M', '..w......', 'hs.......'];
+  var MINE_WALL = [
+    '..rrRrrrrRrrrrRrrrrr', '.rrrrrrRrrrrrrrrRrrr', '.rRrrrrrrrrRrrrrrrrr', 'rrrrrrrrrrrrrrrRrrrr',
+    'rrRrrrrrrrrrrrrrrvvR', 'rrrrrrrrrrRrrrrrvvvr', '.rrrrrrrrrrrrrrvvvvr', '.rRrrrrrrrrrrrvvvvrr',
+    'rrrrrrrrRrrrrvvvvrrr', 'rrrrRrrrrrrrvvvvvrrr', '.rrrrrrrrrrvvvvvrrrr', '.rrrRrrrrrvvvvvrrRrr',
+    'rrrrrrrrrvvvvvvrrrrr', 'rrRrrrrrvvvvvvrrrrrr', '.rrvvrrvvvvvvrrrrrrr', '.rvvvvvvvvvvrrrrRrrr',
+    'rvvvvvvvvvvrrrrrrrrr', 'rvvvvvvvvvrrrrrrrrrr', '.rvvvvvvvrrrrrRrrrrr', '.rrvvvvvrrrrrrrrrrrr',
+    'rrrrvvvrrrrrrrrrrrrR', 'rrrrrRrrrrrrrrrrrrrr', '.rrrrrrrrrRrrrrrrrrr', 'rrrrrrrrrrrrrrrrrrrr'];
+  /* the vein tiles, nearest the point of the pick first (it lands at row 15) */
+  var VEIN_ORDER = (function () {
+    var cells = [];
+    MINE_WALL.forEach(function (row, y) {
+      for (var x = 0; x < row.length; x++) if (row.charAt(x) === 'v') cells.push([x, y]);
+    });
+    return cells.sort(function (a, b) { return (a[0] + Math.abs(a[1] - 15) * 0.5) - (b[0] + Math.abs(b[1] - 15) * 0.5); });
+  })();
+  /* the visiting miner (red helmet, green shirt), 10 by 14, two leg frames
+     and two wave frames, and his "hi!" bubble */
+  var VISITOR = [
+    '..qqqqq...', '.qqqqqqqL.', 'QQQQQQQQQ.', '..sssses..', '..sssssS..', '...ssss...',
+    '..gggggg..', '.gggggggg.', '.gggggggg.', '.GggggggG.', '..pppppp..'];
+  /* legs: standing, then a two-frame walk (stride, then passing) */
+  var VIS_LEGS_S = ['...pppp...', '...pp.pp..', '..PPP.PPP.'];
+  var VIS_LEGS_A = ['...pppp...', '..pp..pp..', '.PP....PP.'];
+  var VIS_LEGS_B = ['...pppp...', '....pp....', '...PPP....'];
+  var VIS_WAVE_A = ['.........s', '........gs', '........g.'];
+  var VIS_WAVE_B = ['........s.', '........sg', '.........g'];
+  var BAT_A = ['k.....k', 'kk.k.kk', '..kqk..'];
+  var BAT_B = ['...k...', '.kkkkk.', 'k.kqk.k'];
+  /* pickaxe head colours, light and dark, one per tier in core.js MINE_PICKS */
+  var PICK_COLORS = { iron: ['#c9d3de', '#8b97a6'], gold: ['#ffd36b', '#d9a23a'], emerald: ['#7fe0a8', '#3fae74'],
+    diamond: ['#c4f6ff', '#4ac0d8'], ruby: ['#ff8a9a', '#c23a4e'], obsidian: ['#b89cff', '#5a3fb0'], star: ['#fff6cc', '#f2c14e'] };
+  function mineColor(ch) { return MINE_PAL[ch] || null; }
+  function cell(x, y, col, cls) {
+    return '<rect' + (cls ? ' class="' + cls + '"' : '') + ' x="' + (x + 0.04) + '" y="' + (y + 0.04) + '" width="0.92" height="0.92" rx="0.2" fill="' + col + '"/>';
+  }
+  /* the vein alone, so a running scene can be updated in place every
+     minute without restarting the swing (app.js mineTick) */
+  function veinTiles(pct) {
+    var lit = Math.round(Math.max(0, Math.min(1, pct || 0)) * VEIN_ORDER.length);
+    return VEIN_ORDER.map(function (c, i) {
+      var x = 28 + c[0], y = c[1];
+      if (i >= lit) return cell(x, y, '#7a6338');
+      var col = (x + y) % 4 === 0 ? '#fff0b0' : (x + y) % 3 === 0 ? '#b8862a' : '#f2c14e';
+      return i === lit - 1 ? cell(x, y, col, 'fresh').replace('<rect ', '<rect style="animation-delay:-' + (Date.now() % 1600) + 'ms" ') : cell(x, y, col, '');
+    }).join('');
+  }
+  PX.mineVein = veinTiles;
+  function bat() {
+    /* the wings flap on the wall clock, so a redraw does not restart them */
+    var d = 'animation-delay:-' + (Date.now() % 260) + 'ms';
+    return '<g class="mbat"><g class="mbw mbwa" style="' + d + '">' + tiles(BAT_A, mineColor, 0.06, 0.2) + '</g>' +
+      '<g class="mbw mbwb" style="' + d + '">' + tiles(BAT_B, mineColor, 0.06, 0.2) + '</g></g>';
+  }
+  /* the visiting miner, drawn standing at x 1 to 10; styles.css walks him in
+     from the left, he waves, turns and walks off. The legs swap between the
+     stride and passing frames only while he walks. */
+  function visitor() {
+    return '<g class="mvis">' + tiles(VISITOR, mineColor, 0.04, 0.2, 1, 10) +
+      '<g class="mleg mlegs">' + tiles(VIS_LEGS_S, mineColor, 0.04, 0.2, 1, 21) + '</g>' +
+      '<g class="mleg mlega">' + tiles(VIS_LEGS_A, mineColor, 0.04, 0.2, 1, 21) + '</g>' +
+      '<g class="mleg mlegb">' + tiles(VIS_LEGS_B, mineColor, 0.04, 0.2, 1, 21) + '</g>' +
+      '<g class="mhi"><g class="mwv mwva">' + tiles(VIS_WAVE_A, mineColor, 0.04, 0.2, 1, 14) + '</g>' +
+      '<g class="mwv mwvb">' + tiles(VIS_WAVE_B, mineColor, 0.04, 0.2, 1, 14) + '</g></g></g>';
+  }
+  /* His speech bubble, outside his group so it never flips with him. app.js
+     writes a new line into .mbubt before each visit and sizes .mbubr to it. */
+  function bubble() {
+    return '<g class="mbub"><rect class="mbubr" x="7.5" y="3" width="8" height="3.4" rx="1.1" fill="#f6f5fa"/>' +
+      '<path d="M8.6 6.3 L10.4 6.3 L7.6 8.6 Z" fill="#f6f5fa"/>' +
+      '<text class="mbubt" x="8.6" y="5.35" font-size="1.75" font-weight="700" fill="#2a1f18">hi!</text></g>';
+  }
+  /* pct: share of the next gold bar dug (0 to 1). still: no motion. label:
+     the text a screen reader hears (the scene itself is decoration). */
+  PX.mine = function (pct, still, label, pickId) {
+    /* Every looping motion is phase-locked to the wall clock: a negative
+       delay of (now modulo the loop) makes the stylesheet's animation sit
+       exactly where Date.now() says. A scene drawn again (any re-render)
+       carries on mid-swing instead of starting over, and the mine sounds in
+       app.js time each clink from the same clock. Without it the swing
+       jumps on every redraw and the clinks drift off the hits. */
+    var now = Date.now();
+    function lock(ms) { return 'animation-delay:-' + (now % ms) + 'ms'; }
+    var floor = '';
+    for (var x = 0; x < 48; x++) { floor += cell(x, 24, x % 7 === 3 ? MINE_PAL.F : MINE_PAL.f) + cell(x, 25, MINE_PAL.f); }
+    /* chips knocked out by the hit: x, y, colour, and where each flies */
+    var chips = [[27, 12, '#f2c14e', -3, -3], [27, 15, '#4a4058', -4, -1], [28, 11, '#fff0b0', -2, -4],
+      [26, 14, '#3a3247', -5, -2], [27, 16, '#ffd36b', -3, 1]];
+    var debris = chips.map(function (c) {
+      return '<rect x="' + (c[0] + 0.15) + '" y="' + (c[1] + 0.15) + '" width="0.7" height="0.7" rx="0.15" fill="' + c[2] + '" style="--dx:' + c[3] + 'px;--dy:' + c[4] + 'px;' + lock(1400) + '"/>';
+    }).join('');
+    /* The lantern hangs from a timber beam at the top left, away from the
+       rock. Its light is a soft radial glow that fades to nothing (styles.css
+       makes it flicker a little), not a disc. */
+    var wood = '#6e4a2c', iron = '#5a5068';
+    var lamp = '<defs><radialGradient id="mineLampG"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".34"/>' +
+      '<stop offset=".45" stop-color="#ffb860" stop-opacity=".12"/><stop offset="1" stop-color="#ffb860" stop-opacity="0"/></radialGradient></defs>' +
+      '<circle class="mglow" style="' + lock(3100) + '" cx="5.5" cy="5" r="12" fill="url(#mineLampG)"/>' +
+      '<g class="mlamp">' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (i) { return cell(i, 0, i % 4 === 1 ? '#5a3c22' : wood); }).join('') +
+      cell(5, 1, iron) + cell(4, 2, iron) + cell(5, 2, iron) + cell(6, 2, iron) +
+      cell(4, 3, iron) + cell(6, 3, iron) + cell(4, 4, iron) + cell(6, 4, iron) + cell(4, 5, iron) + cell(5, 5, iron) + cell(6, 5, iron) +
+      cell(5, 3, '#fff6cc', 'mflame').replace('<rect ', '<rect style="' + lock(900) + '" ') + cell(5, 4, '#ffd36b') + '</g>';
+    var pc = PICK_COLORS[pickId] || PICK_COLORS.iron;
+    var pickTiles = tiles(PICK, function (ch) { return ch === 'm' ? pc[0] : ch === 'M' ? pc[1] : mineColor(ch); }, 0.04, 0.2, 21, 11);
+    return '<svg class="minescene' + (still ? ' still' : '') + (pickId === 'star' ? ' starpick' : '') + '" viewBox="0 0 48 26" role="img" aria-label="' + String(label || 'Gold mine').replace(/"/g, '') + '">' +
+      lamp +
+      '<g class="mwall" style="' + lock(1400) + '">' + tiles(MINE_WALL, function (ch) { return ch === 'v' ? null : mineColor(ch); }, 0.04, 0.2, 28, 0) +
+      '<g class="mvein">' + veinTiles(pct) + '</g>' +
+      [[30, 15], [30, 14], [29, 16]].map(function (c) { return cell(c[0], c[1], '#fffbe6', 'mflash').replace('<rect ', '<rect style="' + lock(1400) + '" '); }).join('') + '</g>' + floor +
+      /* the body first, then the arm and pickaxe in front of it: drawn
+         behind, the head and the tile gaps let the pick show through */
+      tiles(MINER, mineColor, 0.04, 0.2, 10, 8) +
+      '<g class="mpick" style="' + lock(1400) + '">' + pickTiles + '</g>' +
+      visitor() + bubble() + bat() +
+      '<g class="mdb">' + debris + '</g></svg>';
+  };
+  /* ---------- the break: the miner rests by a campfire ----------
+     Same 48 by 26 grid as the mine, at night outside it: stars that
+     twinkle, a moon, the mine entrance on the right with his pickaxe leaning
+     on the rock, and the miner sitting on a log, hands to the fire. The fire
+     has three flame frames, a glow that breathes and smoke that rises; small
+     "z"s drift up from the miner. Timings are in styles.css (.campscene).
+     still: no motion (a paused break). */
+  var CAMP_PAL = { y: '#ffd36b', Y: '#d9a23a', L: '#fff6cc', s: '#f3c9a0', S: '#d9a77c', e: '#2a1f18',
+    h: '#5d8fd6', H: '#3f6aa8', p: '#7a5534', P: '#4a3422', b: '#7a5534', B: '#b07a46', r: '#4a4058', R: '#3a3247',
+    x: '#15121b', f: '#2e2630', F: '#40343c', m: '#c9d3de', M: '#8b97a6', o: '#ff7a45', c: '#f3e6c8', g: '#355a3f', w: '#b07a46' };
+  var SITTER = ['...yyyyy...', '..yyyyyyyL.', '.YYYYYYYYY.', '...sssses..', '...sssssS..', '....ssss...',
+    '...hhhhhh..', '..hhhhhhhhs', '..hhhhhhh..', '..Hhhhhhh..', '..pppppppp.', '........pp.', '........PP.'];
+  var CAMP_ROCK = ['.....rrrrrrr', '...rrrrRrrrr', '..rrRrrrrrrr', '.rrrrrrrrRrr', '.rrbbbbbbbrr', 'rrrbxxxxxbrr',
+    'rRrbxxxxxbrr', 'rrrbxxxxxbRr', 'rrrbxxxxxbrr', 'rrrbxxxxxbrr', 'Rrrbxxxxxbrr', 'rrrbxxxxxbrr', 'rrrbxxxxxbrr', 'rrrbxxxxxbrR'];
+  var FLAMES = [['..o..', '.ooo.', 'ooyoo', 'oyLyo', '.yyy.'], ['.o...', '.oo.o', 'ooyoo', 'oyyLo', '.yyy.'], ['...o.', 'o.oo.', 'ooyoo', 'oLyyo', '.yyy.']];
+  PX.camp = function (still) {
+    function col(ch) { return CAMP_PAL[ch] || null; }
+    var stars = [[3, 2], [9, 5], [14, 1], [19, 4], [26, 2], [31, 6], [33, 1], [7, 8]].map(function (p, i) {
+      return '<rect class="cstar" style="animation-delay:-' + (i * 0.7).toFixed(1) + 's" x="' + (p[0] + 0.25) + '" y="' + (p[1] + 0.25) + '" width="0.5" height="0.5" rx="0.12" fill="#f3e6c8"/>';
+    }).join('');
+    var moon = tiles(['.cc.', 'c...', 'c...', '.cc.'], col, 0.04, 0.2, 41, 1);
+    var ground = '';
+    for (var x = 0; x < 48; x++) { ground += cell(x, 22, x % 5 === 1 ? CAMP_PAL.g : CAMP_PAL.F) + cell(x, 23, CAMP_PAL.f) + cell(x, 24, CAMP_PAL.f) + cell(x, 25, CAMP_PAL.f); }
+    var pick = tiles(['MmmM', '..w.', '..w.', '.w..', '.w..', '.w..', 'w...', 'w...'], col, 0.04, 0.2, 31, 14);
+    var log = tiles(['bBbBbBb', 'bbbbbbb'], col, 0.04, 0.2, 10, 20);
+    var fire = tiles(['M.bBbBb.M'], col, 0.04, 0.2, 21, 21) +
+      FLAMES.map(function (fr, i) { return '<g class="cfl cfl' + i + '">' + tiles(fr, col, 0.04, 0.2, 23, 16) + '</g>'; }).join('');
+    var smoke = [0, 1, 2].map(function (i) {
+      return '<rect class="csmoke" style="animation-delay:-' + i + 's;--dx:' + (i - 1) + 'px" x="25.1" y="14.1" width="0.8" height="0.8" rx="0.25" fill="#8b97a6"/>';
+    }).join('');
+    var zz = [0, 1].map(function (i) {
+      return '<g class="czz" style="animation-delay:-' + (i * 1.6) + 's">' + tiles(['###', '..#', '.#.', '###'], function () { return '#8fb8ff'; }, 0.08, 0.2, 20, 6) + '</g>';
+    }).join('');
+    return '<svg class="campscene' + (still ? ' still' : '') + '" viewBox="0 0 48 26" role="img" aria-label="The miner rests by the campfire">' +
+      stars + moon + tiles(CAMP_ROCK, col, 0.04, 0.2, 36, 8) + pick +
+      /* the firelight: a soft radial glow, not a shape */
+      '<defs><radialGradient id="campGlowG"><stop offset="0" stop-color="#ff9a4a" stop-opacity=".42"/><stop offset="1" stop-color="#ff9a4a" stop-opacity="0"/></radialGradient></defs>' +
+      '<ellipse class="cglow" cx="25.5" cy="18.5" rx="9" ry="6.5" fill="url(#campGlowG)"/>' +
+      ground + log + fire + smoke + tiles(SITTER, col, 0.04, 0.2, 10, 9) + zz + '</svg>';
+  };
+  /* The vault: a chest for every 10 ingots (six drawn at most), then the loose
+     ingots stacked 4, 3, 2 with faint outlines for the spots still empty, so
+     you can see how many more fill the next chest. */
+  var INGOT = ['.####.', 'l####g', 'gggggg'];
+  var CHEST = ['.bBBBBb.', 'bBBBBBBb', '########', 'bBB#lBBb', 'bBBBBBBb', 'bbbbbbbb'];
+  var VAULT_PAL = { '#': '#f2c14e', l: '#fff0b0', g: '#b8862a', b: '#7a5534', B: '#b07a46' };
+  var PYRAMID = [[0, 6], [6, 6], [12, 6], [18, 6], [3, 3], [9, 3], [15, 3], [6, 0], [12, 0]];
+  PX.vault = function (ingots, label) {
+    var n = Math.max(0, ingots | 0), chests = Math.floor(n / 10), loose = n % 10, shown = Math.min(6, chests);
+    var out = '', x0 = shown * 9;
+    for (var c = 0; c < shown; c++) out += tiles(CHEST, function (ch) { return VAULT_PAL[ch] || null; }, 0.04, 0.2, c * 9, 3);
+    PYRAMID.forEach(function (p, i) {
+      if (i < loose) out += tiles(INGOT, function (ch) { return VAULT_PAL[ch] || null; }, 0.04, 0.2, x0 + p[0], p[1]);
+      else out += tiles(INGOT, function (ch) { return ch === '.' ? null : 'currentColor@.12'; }, 0.04, 0.2, x0 + p[0], p[1]);
+    });
+    return '<svg class="vaultart" viewBox="0 0 ' + (x0 + 24) + ' 9" role="img" aria-label="' + String(label || 'Vault').replace(/"/g, '') + '">' + out + '</svg>';
+  };
+  /* one ingot on its own (the badge of the "Ingot mined" moment) */
+  PX.ingot = function (cls) {
+    return '<svg class="pxingot' + (cls ? ' ' + cls : '') + '" viewBox="-0.5 -1.5 7 6" aria-hidden="true" focusable="false">' +
+      tiles(INGOT, function (ch) { return VAULT_PAL[ch] || null; }, 0.04, 0.2) + '</svg>';
+  };
 
   /* Pixel title text: one <rect class="pp"> per lit pixel, grouped per letter
      (<g class="pg">) so the intro can fly each pixel in. Not a symbol: the
