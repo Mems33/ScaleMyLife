@@ -63,5 +63,47 @@
 <script defer src="/_vercel/insights/script.js"></script>
 <script>window.si=window.si||function(){(window.siq=window.siq||[]).push(arguments);};</script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
+
+<!-- PostHog product analytics, INVITED TESTERS ONLY.
+     A tester opens the app once with ?tester=1 and this device is flagged in
+     localStorage; ?tester=0 unflags it. Nobody else ever loads PostHog, so the
+     public privacy promise holds for them (privacy.html describes the tester case).
+     - api_host '/ingest' goes through our own domain: vercel.json forwards it to
+       PostHog's EU servers. That keeps the CSP at 'self' and gets past ad blockers.
+       It only exists on Vercel, so localhost and the jsdom tests never send events.
+     - persistence 'localStorage' means no cookies at all, even for testers.
+     - mask_all_text / maskTextSelector '*' hide every piece of text in clicks and
+       replays, so quest names, journal entries etc. never leave the device.
+     What breaks if you change it: removing the masking sends users' content to
+     PostHog; changing api_host to PostHog's own domain gets blocked by the CSP. -->
+<script>
+(function () {
+  try {
+    var q = new URLSearchParams(location.search);
+    if (q.get('tester') === '1') localStorage.setItem('sml_tester', '1');
+    if (q.get('tester') === '0') localStorage.removeItem('sml_tester');
+    if (localStorage.getItem('sml_tester') !== '1' || location.protocol !== 'https:') return;
+  } catch (e) { return; }
+  // Minimal PostHog loader stub: queues calls until /ingest/static/array.js loads
+  // and replays them (same protocol as PostHog's official snippet, __SV = 1).
+  var ph = window.posthog = window.posthog || [];
+  if (ph.__SV) return;
+  ph._i = []; ph.__SV = 1; ph.people = ph.people || [];
+  ['capture', 'identify', 'register', 'reset', 'opt_in_capturing', 'opt_out_capturing', 'startSessionRecording', 'stopSessionRecording']
+    .forEach(function (m) { ph[m] = function () { ph.push([m].concat([].slice.call(arguments))); }; });
+  ph._i.push(['phc_ozb8yWsvKmZ7PJVjPJiWwTXoYHQppHNw7ShJFtyrXmxZ', {
+    api_host: '/ingest',
+    ui_host: 'https://eu.posthog.com',
+    person_profiles: 'always',
+    persistence: 'localStorage',
+    mask_all_text: true,
+    mask_all_element_attributes: true,
+    session_recording: { maskAllInputs: true, maskTextSelector: '*' }
+  }]);
+  var s = document.createElement('script');
+  s.async = true; s.crossOrigin = 'anonymous'; s.src = '/ingest/static/array.js';
+  document.head.appendChild(s);
+})();
+</script>
 </body>
 </html>
