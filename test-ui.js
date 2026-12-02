@@ -3199,6 +3199,29 @@ setTimeout(async function () {
     w.state = keep; w.persist(); w.render();
   })();
 
+  console.log('\nTester analytics (no content leaves the device)');
+  (function () {
+    ok(typeof w.track === 'function', 'track() exists');
+    w.posthog = undefined;
+    var threw = false; try { w.track('quest_completed', { xp: 1 }); } catch (e) { threw = true; }
+    ok(!threw, 'track() is a silent no-op when PostHog is not loaded (every non-tester)');
+    var sent = [];
+    w.posthog = { capture: function (name, props) { sent.push({ name: name, props: props }); } };
+    var secret = 'Call mum about the secret ' + Date.now();
+    w.go('quests');
+    d.querySelector('#qTitle').value = secret; d.querySelector('#qDiff').value = 'hard';
+    w.addQuest();
+    var q = w.state.quests.find(function (x) { return x.title === secret; });
+    w.doQuest(q.id);
+    if (d.querySelector('#overlay.show')) w.closeOverlay();
+    var names = sent.map(function (e) { return e.name; });
+    ok(names.indexOf('quest_added') >= 0 && names.indexOf('quest_completed') >= 0, 'adding and completing a quest are tracked');
+    var done = sent.filter(function (e) { return e.name === 'quest_completed'; })[0];
+    ok(done && done.props.difficulty === 'hard' && done.props.xp > 0, 'quest_completed carries difficulty and XP');
+    ok(JSON.stringify(sent).indexOf('secret') < 0, 'no event carries the quest title or any typed text');
+    w.posthog = undefined;
+  })();
+
   console.log('\nRuntime errors during session: ' + errors.length);
   ok(errors.length === 0, 'zero JS errors through entire flow' + (errors.length ? ' -> ' + errors.join(' | ') : ''));
 

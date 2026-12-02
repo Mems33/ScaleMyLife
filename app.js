@@ -181,6 +181,17 @@ function cloudBootPull(){
     }
   });
 }
+/* Tester analytics (PostHog). window.posthog only exists on a device that
+   opened the app once with ?tester=1 (see index.html), so for everyone else
+   track() does nothing at all.
+   PRIVACY RULE: props are numbers, booleans or fixed ids only. Never a title,
+   note, hero name or anything else the player typed. privacy.html promises
+   that, and breaking it would send people's quests and journal to PostHog.
+   What breaks if you change it: renaming an event splits its history in the
+   PostHog dashboard ("Friends test") into two events. */
+function track(name, props){
+  try{ if(window.posthog && typeof window.posthog.capture==='function') window.posthog.capture(name, props||{}); }catch(e){}
+}
 function esc(s){ var d=document.createElement('div'); d.textContent=s; return d.innerHTML.replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 
 /* ---------- sound ---------- */
@@ -370,6 +381,7 @@ function levelRows(lv){
   return {rows:rows, opened:opened};
 }
 function levelUp(lv){
+  track('level_up',{level:lv});
   SND.levelup(); confetti();
   var lr=levelRows(lv), one=lr.opened.length===1?lr.opened[0]:null;
   ceremony({
@@ -382,6 +394,7 @@ function levelUp(lv){
   });
 }
 function rankUp(rank, lv){
+  track('level_up',{level:lv,rank:rank&&rank.code||null});
   SND.rankup(); confetti(true); setTimeout(function(){confetti(true);},600);
   var col=RANK_COLORS[rank.code]||'#f5c542';
   var lr=levelRows(lv);
@@ -396,6 +409,7 @@ function rankUp(rank, lv){
   });
 }
 function defeatScreen(res){
+  track('defeated',{coins_lost:(res&&res.cost)||0});
   SND.dmg(); shake(); hurtBar(); if(!reduceMotion()) sparks('💀');
   var cost=(res&&res.cost)||0, rows=[];
   if(cost>0) rows.push(cerRow('💰','You lost '+cost+' coins in the fall'));
@@ -604,7 +618,7 @@ function viewBackHead(title){
   return '<div class="vhead"><button class="btn ghost back" title="Back to Today" aria-label="Back to Today" onclick="go(\'today\')">'+svgIcon('chevron-left')+'</button>'+
     '<h2>'+esc(title)+'</h2></div>';
 }
-function go(t){ tab=t; pendingNote=null; pendingHours=null; pendingDays=[]; logOpen=false; navAnim=true; render(); }
+function go(t){ if(t!==tab) track('screen_viewed',{screen:t}); tab=t; pendingNote=null; pendingHours=null; pendingDays=[]; logOpen=false; navAnim=true; render(); }
 /* Rewards is one scrolling page now (revamp 7), so shopTab no longer picks
    which grid renders - all three (market/hotel/black) are always on the
    page. It still names which section a link should land on: the "Rest"
@@ -2068,7 +2082,7 @@ function startFocus(){
     folderId:link.slice(0,2)==='f:'?link.slice(2):null,
     label:($('#fLabel')||{}).value||focusDraft.label});
   focusDraft={label:'',skill:'',goal:''}; focusMoreOpen=false;
-  persist(); render();
+  persist(); render(); track('focus_started',{work_min:w,break_min:b,linked:!!link});
 }
 function stopFocus(){
   var mineBefore=RPG.mine(state);   // read before the session is banked
@@ -2079,7 +2093,8 @@ function stopFocus(){
   persist(); render(); updateDocTitle();
   mineSeen=null;
   if(!r) return;
-  if(r.tooShort){ toast('<span class="h">Stopped at '+r.minutes+' min - under 5, nothing earned</span>','dmg'); return; }
+  if(r.tooShort){ track('focus_stopped_early',{minutes:r.minutes}); toast('<span class="h">Stopped at '+r.minutes+' min - under 5, nothing earned</span>','dmg'); return; }
+  track('focus_completed',{minutes:r.minutes,linked:!!(qid||r.goalTitle||r.questTitle)});
   SND.chest(); confetti(); fx(r);
   toast('⏳ <span class="p">'+r.minutes+' min of real work collected</span>');
   if(r.goalTitle) toast('🏆 <span class="c">'+fmtHm(r.minutes)+' banked on “'+esc(r.goalTitle)+'”</span>');
@@ -3379,7 +3394,9 @@ function offerUndo(snap){
 }
 function doQuest(id){
   var wasFirst=(state.counters.quests||0)===0, snap=JSON.stringify(state);
-  var r=A.completeQuest(state,id); persist(); render(); fx(r); if(r&&r.xp>0){ popCheck(); comboHit(); offerUndo(snap); } afterAction();
+  var q0=state.quests.find(function(x){return x.id===id;});
+  var r=A.completeQuest(state,id); persist(); render(); fx(r);
+  if(r&&r.xp>0) track('quest_completed',{xp:r.xp,difficulty:q0&&q0.diff||null,daily:!!(q0&&q0.recurring),step:!!(q0&&q0.main),first_ever:wasFirst}); if(r&&r.xp>0){ popCheck(); comboHit(); offerUndo(snap); } afterAction();
   if(wasFirst && r && state.counters.quests===1 && !state.firstQuestCelebrated){
     state.firstQuestCelebrated=true; persist();
     /* It used to be dropped when anything else opened first (a won day, a
@@ -3446,7 +3463,7 @@ function addQuest(){
   var t=(quickParsed.q.trim()===raw)?(RPG.parseTask(raw, new Date()).title||raw):raw; quickParsed.q='';
   A.addQuest(state,{title:t,diff:$('#qDiff').value,skillId:$('#qSkill').value||null,
     due:$('#qDue').value||null,recurring:false,days:null,main:null,folder:folderPicked('qFolder')});
-  persist(); render();
+  persist(); render(); track('quest_added',{kind:'side'});
 }
 function addDaily(){
   var raw=$('#dTitle').value.trim(); if(!raw) return;
@@ -3454,20 +3471,20 @@ function addDaily(){
   A.addQuest(state,{title:t,diff:$('#dDiff').value,skillId:$('#dSkill').value||null,
     due:null,recurring:true,days:pendingDays.slice(),main:null,folder:folderPicked('dFolder')});
   pendingDays=[];
-  persist(); render();
+  persist(); render(); track('quest_added',{kind:'daily'});
 }
 function addStep(goalId){
   var el=$('#step_'+goalId), t=el?el.value.trim():''; if(!t) return;
   var dueEl=$('#stepdue_'+goalId);
   A.addQuest(state,{title:t,diff:$('#stepd_'+goalId).value,due:(dueEl&&dueEl.value)||null,main:goalId});
-  persist(); render();
+  persist(); render(); track('quest_added',{kind:'step'});
 }
 function addGoal(){ var t=$('#gTitle').value.trim(); if(!t) return;
-  A.addGoal(state,{title:t,note:'',folder:folderPicked('gFolder')}); persist(); render(); }
+  A.addGoal(state,{title:t,note:'',folder:folderPicked('gFolder')}); persist(); render(); track('main_quest_added'); }
 function doGoal(id){
   var p=A.goalProgress(state,id);
   if(p.total>0 && p.done<p.total && !confirm('Steps are at '+p.done+'/'+p.total+'. Complete the main quest anyway?')) return;
-  var r=A.completeGoal(state,id); persist(); render(); if(r){ confetti(); fx(r); } afterAction();
+  var r=A.completeGoal(state,id); persist(); render(); if(r){ confetti(); fx(r); track('main_quest_completed',{steps_done:p.done,steps_total:p.total}); } afterAction();
 }
 function delGoal(id){
   var g=state.goals.find(function(x){return x.id===id;});
@@ -3475,13 +3492,13 @@ function delGoal(id){
 }
 function doHabit(id){
   var snap=JSON.stringify(state);
-  var r=A.doHabit(state,id); persist(); render(); fx(r); if(r&&r.xp>0){ popCheck(); comboHit(); offerUndo(snap); }
+  var r=A.doHabit(state,id); persist(); render(); fx(r); if(r&&r.xp>0){ popCheck(); comboHit(); offerUndo(snap); track('habit_done',{all_kept_today:!!r.allHabits}); }
   if(r&&r.allHabits){ confetti(); toast('🌟 <span class="c">Every habit kept today - +'+r.bonusCoins+' bonus 💰</span>'); }
   afterAction();
 }
 function slip(id){
   undoSnap=JSON.stringify(state); // misclicks happen - honesty still wins
-  var r=A.slipHabit(state,id); persist(); render(); fx(r); afterAction();
+  var r=A.slipHabit(state,id); persist(); render(); fx(r); afterAction(); track('habit_slipped');
   var t=document.createElement('div'); t.className='toast undo';
   t.innerHTML='<span>👾 Slip logged</span><button onclick="doUndo(this)">↩ Misclick? Undo</button>';
   $('#toasts').appendChild(t);
@@ -3491,7 +3508,7 @@ function addHabit(type){
   var el=$(type==='good'?'#hgTitle':'#hbTitle'), t=el.value.trim(); if(!t) return;
   A.addHabit(state,{title:t,type:type,skillId:type==='good'?($('#hgSkill').value||null):null,
     target:type==='good'?Number(($('#hgTarget')||{}).value||7):7});
-  persist(); render();
+  persist(); render(); track('habit_added',{type:type==='good'?'good':'bad'});
 }
 function delHabit(id){
   var h=state.habits.find(function(x){return x.id===id;});
@@ -3502,6 +3519,7 @@ function buy(id){
   if(r&&r.fail==='coins'){ toast('<span class="h">Not enough coins - go earn them</span>','dmg'); return; }
   if(r&&r.fail==='shield'){ toast('<span class="h">You already carry a Streak Shield</span>','dmg'); return; }
   if(r&&r.fail==='limit'){ toast('<span class="h">Daily cap reached - come back tomorrow</span>','dmg'); return; }
+  if(r&&!r.fail) track('reward_bought',{shield:!!r.shield});
   if(r&&r.shield){ persist(); render(); toast('🛡 <span class="c">Streak Shield equipped - one missed day is covered</span>'); SND.buy(); afterAction(); return; }
   persist(); render(); fx(r); afterAction();
 }
@@ -3521,7 +3539,7 @@ function delShop(id){
   var it=state.shop.find(function(x){return x.id===id;});
   withUndo('🗑 Reward removed'+(it?': '+esc(it.title):''), function(){ A.deleteShopItem(state,id); });
 }
-function claimChest(){ var r=A.claimChest(state); persist(); render(); if(r){ chestAnim(r); flyCoins(r.coins); } afterAction(); }
+function claimChest(){ var r=A.claimChest(state); persist(); render(); if(r){ track('chest_claimed'); chestAnim(r); flyCoins(r.coins); } afterAction(); }
 /* the claim itself is instant (state-wise); this is just the shake-then-reveal */
 function chestAnim(r){
   if(reduceMotion()){ chestScreen(r); return; }
@@ -3820,7 +3838,7 @@ function openAscend(){
 function doAscend(boonId){
   if(!confirm('Ascend now? Your level resets to 1, but you keep everything else and gain a permanent boon.')) return;
   var r=RPG.ascend(state,boonId); persist(); closeModal();
-  if(r){ ascendScreen(r); }
+  if(r){ track('ascended'); ascendScreen(r); }
   render(); afterAction();
 }
 function ascendScreen(r){
@@ -4324,6 +4342,7 @@ function cloudSignIn(){
      recommended so nobody overwrites a more advanced hero by accident.
    - Only this device has one: push it up. */
 function afterCloudSignIn(){
+  track('cloud_signed_in');
   cloudMsg('Loading your save…');
   SMLCloud.pull().then(function(r){
     var has=r.ok && r.exists && r.data && r.data.hero;
@@ -4971,8 +4990,10 @@ function obThemesHtml(){
       '<span class="sw" style="background:'+t.bg+'"><i style="background:'+t.panel+'"></i><i style="background:'+t.accent+'"></i></span>'+esc(t.name)+'</button>';
   }).join('')+'</div>';
 }
+var obTracked=0;   // last onboarding step sent to analytics, so re-renders don't repeat it
 function onboarding(step){
   obStep=Math.max(1,Math.min(OB_STEPS,step||1)); obSync();
+  if(obStep!==obTracked){ obTracked=obStep; track('onboarding_step',{step:obStep}); }
   pickedAv=pickedAv||'🧙';
   /* the plate step owns `cap`; it is created once per wizard run and survives
      Back and Continue. Leaving the step stops a running microphone. */
@@ -5092,6 +5113,7 @@ function createHero(){
   hudPrev=null;
   RPG.addLog(state,'🎮','A new adventure begins. Welcome, '+n+'!');
   persist(); applyTheme(); closeModal(); render(); confetti();
+  track('hero_created',{paths:paths.join(',')});
   /* No tour here. Today opens on Sage's draft, which is the next thing to do,
      and each system explains itself the day it opens. */
 }
@@ -5727,6 +5749,7 @@ function comboHit(){
   if(comboN>=2){ if(window.FX) FX.combo(comboN); beep(620+Math.min(comboN,6)*90,.06,.12,'triangle',.06); }
 }
 function dayWonScreen(won){
+  track('day_won');
   SND.rankup(); confetti(true);
   var s=state.hero.streak, today=RPG.todayKey();
   var days=[], act={};
@@ -6106,6 +6129,7 @@ function sageSend(){
   var history=sageHistory();   // prior turns, before this message joins the log
   mascotChatLog.push({who:'you',text:text});
   mascotChatBusy=true;
+  track('sage_message_sent');   // never the text itself
   var bub=document.getElementById('mBubble'); if(bub) bub.innerHTML=mascotChatHtml();
   var log=document.getElementById('mChatLog'); if(log) log.scrollTop=log.scrollHeight;
   SMLCloud.chatSage(text, sageBrief(), sageToday(state), history).then(function(r){
