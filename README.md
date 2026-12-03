@@ -145,7 +145,7 @@ Icon rules (art.js): every icon the app supplies is a pixel drawing, so heroes a
 
 ## Files
 
-`index.html` (markup) · `styles.css` (styles) · `app.js` (UI logic) · `core.js` (game engine, no DOM) · `fx.js` (motion layer: flying XP chips, combo pill, counters; no game logic, the app runs without it) · `art.js` (every drawing in pixel tiles: icons, heroes, the title, and the emoji swap; no game logic) · `gradient.js` (WebGL background) · `cloud.js` (Supabase sync client) · `pipworker.js` (the floating timer's ticker) · `supabase/schema.sql` + `supabase/leaderboard.sql` + `supabase/friends.sql` + `supabase/invites.sql` + `supabase/perf.sql` (database schema & migrations) · `sw.js` + `manifest.json` + icons (PWA) · `privacy.html` + `terms.html` + `robots.txt` + `sitemap.xml` (launch pages & SEO) · `test.js` + `test-cloud.js` + `test-ui.js` (1,939 tests).
+`index.html` (markup) · `styles.css` (styles) · `app.js` (UI logic) · `core.js` (game engine, no DOM) · `fx.js` (motion layer: flying XP chips, combo pill, counters; no game logic, the app runs without it) · `art.js` (every drawing in pixel tiles: icons, heroes, the title, and the emoji swap; no game logic) · `gradient.js` (WebGL background) · `cloud.js` (Supabase sync client) · `pipworker.js` (the floating timer's ticker) · `supabase/schema.sql` + `supabase/leaderboard.sql` + `supabase/friends.sql` + `supabase/invites.sql` + `supabase/perf.sql` (database schema & migrations) · `sw.js` + `manifest.json` + icons (PWA) · `privacy.html` + `terms.html` + `robots.txt` + `sitemap.xml` (launch pages & SEO) · `test.js` + `test-cloud.js` + `test-ui.js` (1,944 tests).
 
 ## Security
 
