@@ -50,14 +50,21 @@
   /* ---------- icons, 7 by 7 ----------
      [grid, palette]. A null palette means "draw in the text colour": those are
      the interface icons (tabs, buttons). In mono mode every icon uses the text
-     colour, with any letter other than # drawn at half strength. */
+     colour, with any letter other than # drawn at half strength. A content
+     icon (a life area, a reward, anything a player picks) always gets a
+     palette, even a one-colour one, or it draws white next to coloured
+     neighbours: the icon consistency pass gave one to dumbbell, people,
+     gamepad, tv, cup, run, book, camera, laptop, car, plane, paw, pawn, ball,
+     music, chart and home. pencil and chat stay in the text colour: they are
+     interface icons too (edit sheet titles, Sage's chat). PX.icon (tabs,
+     buttons) ignores the palette either way. */
   var ICONS = {
     /* interface */
-    home: ['...#.../..###../.#####./#######/.#####./.##.##./.##.##.', null],
+    home: ['...#.../..###../.#####./#######/.#####./.##.##./.##.##.', { '#': C.bronze }],
     scroll: ['######./#....##/.#....#/.#.##.#/.#....#/##....#/.######', null],
-    chart: ['......#/....#.#/....#.#/..#.#.#/..#.#.#/#.#.#.#/#######', null],
+    chart: ['......#/....#.#/....#.#/..#.#.#/..#.#.#/#.#.#.#/#######', { '#': C.green }],
     timer: ['..###../...#.../.#####./#..#..#/#..#..#/#.....#/.#####.', null],
-    book: ['......./.##.##./#..#..#/#..#..#/#..#..#/#######/.......', null],
+    book: ['......./.##.##./#..#..#/#..#..#/#..#..#/#######/.......', { '#': C.blue }],
     gear: ['..#.#../.#####./###.###/##...##/###.###/.#####./..#.#..', null],
     check: ['......./......#/.....##/#...##./##.##../.###.../..#....', { '#': C.green }],
     plus: ['...#.../...#.../...#.../#######/...#.../...#.../...#...', null],
@@ -97,34 +104,41 @@
     chat: ['#######/#.....#/#.#.#.#/#.....#/#######/.##..../.#.....', null],
     mail: ['......./#######/##...##/#.#.#.#/#..#..#/#.....#/#######', null],
     phone: ['.#####./.#...#./.#...#./.#...#./.#...#./.##.##./.#####.', null],
-    camera: ['......./..###../#######/##...##/#..#..#/##...##/#######', null],
+    camera: ['......./..###../#######/##...##/#..#..#/##...##/#######', { '#': C.silverD }],
     image: ['......./#######/#....o#/#..#..#/#.###.#/#######/.......', null],
     dice: ['.#####./##.####/#######/###.###/#######/####.##/.#####.', null],
     compass: ['.#####./#....##/#..##.#/#.#o#.#/#.##..#/##....#/.#####.', null],
     minus: ['......./......./......./#######/......./......./.......', null],
     dot: ['......./......./..###../..#.#../..###../......./.......', null],
-    people: ['.#...#./###.###/.#...#./......./##...##/###.###/###.###', null],
+    people: ['.#...#./###.###/.#...#./......./##...##/###.###/###.###', { '#': C.ember }],
     person: ['..###../..###../..###../......./.#####./#######/#######', null],
     shades: ['......./#.....#/#######/###.###/###.###/......./.......', null],
-    dumbbell: ['......./#.....#/##...##/#######/##...##/#.....#/.......', null],
-    music: ['..#####/..#...#/..#...#/.##..##/###.###/###.###/.#...#.', null],
+    dumbbell: ['......./#.....#/##...##/#######/##...##/#.....#/.......', { '#': C.silverD }],
+    music: ['..#####/..#...#/..#...#/.##..##/###.###/###.###/.#...#.', { '#': C.pink }],
     headphones: ['.#####./#.....#/#.....#/##...##/##...##/##...##/.......', null],
     /* the Rain and Brown noise tiles of the music picker */
     rain: ['..###../.#####./#######/......./.b..b../b..b..b/..b..b.', { '#': '#dfe6ee', b: '#8fb8ff' }],
     wave: ['...#.../.#.#.../.#.#.#./##.#.##/.#.#.#./.#.#.../...#...', { '#': '#b07a46' }],
     block: ['#######/g#gg#g#/bgbbgbb/bbbBbbb/bBbbbBb/bbbbBbb/bBbbbbb', { '#': '#7fe0a8', g: '#3fae74', b: '#9a6a3e', B: '#6e4a2c' }],
-    laptop: ['......./.#####./.#...#./.#...#./.#####./#######/.......', null],
+    laptop: ['......./.#####./.#...#./.#...#./.#####./#######/.......', { '#': C.cyanD }],
     scale: ['...#.../#######/#..#..#/#..#..#/##.#.##/...#.../.#####.', null],
-    cup: ['.#.#.../......./######./#####.#/######./#####../.###...', null],
-    tv: ['.#...#./..#.#../#######/#.....#/#.....#/#.....#/#######', null],
-    gamepad: ['......./.#####./##.####/#...#.#/##.####/#######/.#...#.', null],
-    run: ['....##./....##./..###../.#.#.../...##../..#..#./.#.....', null],
+    cup: ['.#.#.../......./######./#####.#/######./#####../.###...', { '#': C.bronze }],
+    tv: ['.#...#./..#.#../#######/#.....#/#.....#/#.....#/#######', { '#': C.cyan }],
+    gamepad: ['......./.#####./##.####/#...#.#/##.####/#######/.#...#.', { '#': C.purple }],
+    run: ['....##./....##./..###../.#.#.../...##../..#..#./.#.....', { '#': C.green }],
+    /* drawn in the inconsistency pass, so climbing, swimming, cycling and
+       piano stop sharing the runner and the note, and pizza stops being a burger */
+    swim: ['.##..../.##.##./..####./......./w.ww.ww/.ww.ww./.......', { '#': C.yellow, w: C.cyan }],
+    bike: ['.....#./.#..##./..##.#./###.###/#.###.#/###.###/.......', { '#': C.blue }],
+    climb: ['#...#.o/.#.#.../..#..oo/..#..../.#.#..o/#...#../.......', { '#': C.yellow, o: C.brown }],
+    piano: ['......./ooooooo/w#w#w#w/w#w#w#w/wwwwwww/wwwwwww/ooooooo', { '#': C.ink, w: C.white, o: C.silverD }],
+    pizza: ['ooooooo/#p###p#/.##p##./.#####./..#p#../..###../...#...', { o: C.goldD, '#': C.yellow, p: C.red }],
     bath: ['.#...../#....../#######/#######/#######/.#####./.#...#.', null],
-    ball: ['..###../.#.#.#./###.###/#..#..#/###.###/.#.#.#./..###..', null],
-    plane: ['...#.../...#.../.#####./#######/...#.../..###../.......', null],
-    car: ['......./..###../.#.#.#./#######/#######/.#...#./.......', null],
-    paw: ['..#.#../#.....#/......./..###../.#####./.#####./..###..', null],
-    pawn: ['...#.../..###../...#.../..###../..###../.#####./#######', null],
+    ball: ['..###../.#.#.#./###.###/#..#..#/###.###/.#.#.#./..###..', { '#': C.ember }],
+    plane: ['...#.../...#.../.#####./#######/...#.../..###../.......', { '#': C.blue }],
+    car: ['......./..###../.#.#.#./#######/#######/.#...#./.......', { '#': C.red }],
+    paw: ['..#.#../#.....#/......./..###../.#####./.#####./..###..', { '#': C.bronze }],
+    pawn: ['...#.../..###../...#.../..###../..###../.#####./#######', { '#': C.silverD }],
     grad: ['...#.../.#####./#######/.##.##./..###.o/..###.o/.......', null],
     magnify: ['.###.../#...#../#...#../#...#../.####../....##./.....##', null],
     bird: ['......./##...../.##..##/..#####/...###./....#../.......', null],
@@ -209,6 +223,10 @@
      Keys are written without the invisible U+FE0F that some emoji carry; the
      matcher accepts either form. A symbol like ✓ counts too. */
   var EMOJI = {
+    /* the same object, already drawn: no new drawing needed. Only exact
+       matches here: a loose look-alike (a shower as a bath) changes what
+       the player wrote. */
+    '📞': 'phone', '🎤': 'mic', '🎂': 'cake', '⏰': 'clock', '🐱': 'paw', '🐈': 'paw', '🪴': 'sprout', '😊': 'mood4',
     '💰': 'coin', '🪙': 'coin', '🏆': 'trophy', '✨': 'sparkle', '✦': 'sparkle', '💫': 'sparkle', '🌟': 'star',
     '⭐': 'star', '☆': 'star', '✓': 'check', '✅': 'check', '☁✓': 'cloud', '🔥': 'flame', '🎁': 'gift',
     '🐲': 'dragon', '🐉': 'dragon', '🦉': 'owl', '❤': 'heart', '💀': 'skull', '☠': 'skull', '🏴‍☠': 'skull',
@@ -220,7 +238,7 @@
     '🎯': 'target', '🛡': 'shield', '⚙': 'gear', '🕯': 'candle', '🔁': 'repeat', '♻': 'repeat', '📌': 'pin',
     '📅': 'calendar', '🗓': 'calendar', '🎮': 'gamepad', '↩': 'undo', '🗑': 'trash', '💪': 'dumbbell',
     '🏋': 'dumbbell', '🎨': 'palette', '🩸': 'dropRed', '💧': 'dropBlue', '🕶': 'shades', '🧠': 'brain',
-    '💼': 'briefcase', '💎': 'gem', '🎧': 'headphones', '🎵': 'music', '🎸': 'music', '🎹': 'music', '🎻': 'music', '🌧': 'rain', '🟤': 'wave', '🧱': 'block',
+    '💼': 'briefcase', '💎': 'gem', '🎧': 'headphones', '🎵': 'music', '🎸': 'music', '🎹': 'piano', '🎻': 'music', '🌧': 'rain', '🟤': 'wave', '🧱': 'block',
     '🛍': 'bag', '🛒': 'bag', '🧞': 'lamp', '⚠': 'warn', '🏕': 'tent', '⛺': 'tent', '🎉': 'party',
     '💻': 'laptop', '🧑‍💻': 'laptop', '👑': 'crown', '🚀': 'rocket', '🧑‍🚀': 'rocket', '📋': 'clip',
     '📝': 'clip', '🧭': 'compass', '💬': 'chat', '🗣': 'chat', '📣': 'chat', '🪓': 'hammer', '⛏': 'hammer',
@@ -231,7 +249,7 @@
     '🥇': 'medal', '🥈': 'medal2', '🥉': 'medal3', '🩺': 'health', '🧑‍⚕': 'health', '🧹': 'broom',
     '🎓': 'grad', '🧑‍🎓': 'grad', '🏳': 'flag', '🏁': 'flag', '🌆': 'city', '🏮': 'lantern', '🔗': 'link',
     '💢': 'bang', '❗': 'bang', '⚖': 'scale', '▫': 'dot', '📺': 'tv', '🎬': 'tv', '☕': 'cup', '🍰': 'cake',
-    '🍔': 'burger', '🚶': 'run', '🏃': 'run', '🚴': 'run', '🏊': 'run', '🧗': 'run', '🛁': 'bath',
+    '🍔': 'burger', '🚶': 'run', '🏃': 'run', '🚴': 'bike', '🏊': 'swim', '🧗': 'climb', '🍕': 'pizza', '🛁': 'bath',
     '📱': 'phone', '📲': 'phone', '➖': 'minus', '⛰': 'mountain', '🌋': 'mountain', '🌍': 'globe',
     '🌐': 'globe', '✈': 'plane', '🚗': 'car', '🐶': 'paw', '🐺': 'paw', '🦁': 'paw', '🐯': 'paw',
     '🐼': 'paw', '🐢': 'paw', '🦊': 'paw', '♟': 'pawn', '🕵': 'magnify', '🔱': 'trident', '⚡': 'bolt',

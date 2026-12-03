@@ -49,8 +49,12 @@ var dom = new JSDOM(html, {
   resources: new LocalOnly(),
   pretendToBeVisual: true,
   beforeParse: function (window) {
-    window.confirm = function () { return true; };
-    window.prompt = function () { return 'French'; };
+    /* no native dialog may open anywhere in the app: each call is recorded
+       and the last check of the run says how many there were */
+    window.__nativeDialogs = [];
+    window.confirm = function (m) { window.__nativeDialogs.push('confirm: ' + m); return true; };
+    window.prompt = function (m) { window.__nativeDialogs.push('prompt: ' + m); return 'French'; };
+    window.alert = function (m) { window.__nativeDialogs.push('alert: ' + m); };
     window.onerror = function (msg) { errors.push(String(msg)); };
     // jsdom lacks URL.createObjectURL
     window.URL.createObjectURL = function () { return 'blob:mock'; };
@@ -103,7 +107,10 @@ setTimeout(async function () {
   ok(d.querySelector('.chestchip') !== null, 'chest chip visible on today');
   var th = w.state.habits.find(function (x) { return x.type === 'good'; });
   w.doHabit(th.id);
-  ok(d.querySelector('#view .hd.on') !== null, 'habit check from today lights a dot');
+  ok(d.querySelector('#view .item.h.done') !== null && d.querySelector('#view .hdots') === null, 'a habit ticked on Today shows done, with no 7-day tiles on Today');
+  w.go('habits');
+  ok(d.querySelector('#view .hd.on') !== null, 'the Habits tab lights today\'s tile');
+  w.go('today');
 
   console.log('\nQuests tab');
   w.go('quests');
@@ -457,10 +464,9 @@ setTimeout(async function () {
   fbtn.click();
   ok(w.tab === 'focus', 'the Focus control opens the Focus view');
   ok(w.focusPreselect === null, 'the handoff variable is cleared once it is read');
-  var fsel = d.querySelector('#fTask');
-  ok(fsel !== null && fsel.value === 'q:' + fq.id, 'the quest is preselected in the link select');
-  ok(d.querySelector('#fTask option[value="q:' + fq.id + '"][selected]') !== null, 'the preselected option is marked selected in the markup');
-  ok(d.querySelector('#fTask optgroup[label*="Main"]') !== null, 'the optgroup structure survives the preselect');
+  ok(w.focusDraft.goal === 'q:' + fq.id, 'the quest is preselected');
+  var fon = d.querySelector('.fchips[aria-label="Project or quest"] .fchip.proj.on');
+  ok(fon !== null && fon.getAttribute('data-v') === 'q:' + fq.id && fon === d.querySelector('.fchips[aria-label="Project or quest"] .fchip.proj'), 'it shows lit, as the first project chip');
   w.focusDraft = { label: '', skill: '', goal: '' };
   // straight through the engine, not delQuest(): that one parks an undo toast
   // the later undo tests would pick up first
@@ -519,7 +525,7 @@ setTimeout(async function () {
   ok(w.state.goals.some(function (g) { return g.title === 'Promote me'; }), 'side quest promoted to main quest from UI');
   ok(d.querySelector('#view').textContent.indexOf('Promote me') >= 0, 'promoted goal visible in main quests');
   w.go('today');
-  ok(d.querySelector('#view .comingup .ag.overdue') !== null && d.querySelector('#view .comingup').textContent.indexOf('Late') >= 0, 'today tab surfaces overdue work under Coming up > Late');
+  ok(d.querySelector('#view .dlstrip.hot .ag.overdue') !== null && d.querySelector('#view .dlstrip').textContent.indexOf('Late') >= 0 && d.querySelector('#view .dlstrip').open, 'today tab surfaces overdue work in the deadlines line, open, under Late');
 
   console.log('\nWeekly-target habits UI');
   w.go('habits');
@@ -580,7 +586,9 @@ setTimeout(async function () {
   w.go('today');
   ok(d.querySelector('.bosschip') !== null, 'boss chip on today tab');
   w.go('quests');
-  w.slayBoss(); // confirm mocked true
+  w.slayBoss();
+  ok(d.querySelector('#ask.show #askT').textContent === 'Slain for real?', 'slaying the boss asks in the app, not with a browser box');
+  w.askYes();
   ok(w.state.counters.bosses === 1 && w.state.boss === null, 'boss slain from UI');
   var ovl2 = d.querySelector('#overlay.show');
   ok(ovl2 && ovl2.textContent.indexOf('BOSS SLAIN') >= 0, 'kill screen shows');
@@ -670,7 +678,7 @@ setTimeout(async function () {
   ok(w.RPG.ascendReady(w.state), 'ascend available at level 41');
   w.openAscend();
   ok(d.querySelector('.boonpick') !== null, 'ascension boon picker opens');
-  w.doAscend('scholar');
+  w.doAscend('scholar'); w.askYes();
   if (d.querySelector('#overlay.show')) { ok(d.querySelector('#overlay').textContent.indexOf('ASCENDED') >= 0, 'ascension celebration shows'); w.closeOverlay(); }
   else { ok(false, 'ascension celebration shows'); }
   ok(w.state.hero.ascension === 1 && w.state.hero.level === 1, 'ascended: season 1, level reset to 1');
@@ -799,7 +807,7 @@ setTimeout(async function () {
     var onb = s.settings.onboard;
     ok(onb && Object.keys(onb).sort().join(',') === 'minutes,paths,struggle' && onb.minutes === 15 && onb.struggle === 'phone' && onb.paths.length === 1 && onb.paths[0] === 'general', 'settings.onboard has exactly {paths, struggle, minutes}');
     ok(d.querySelector('#modal.show') === null && w.ob.name === '' && w.pickedPaths[0] === 'general' && w.cap === null, 'the wizard closes and its picks, plate included, reset for the next hero');
-    ok(d.querySelector('#tour.show') === null && d.querySelector('#view .draft') !== null, 'no tour: Today opens on Sage\'s draft instead');
+    ok(d.querySelector('#tour.show') === null && d.querySelector('#view .draft') === null && d.querySelector('#view .panel.now') !== null, 'no tour, and with Sage\'s plan paused Today opens on Now');
 
     // skipping from step 2 lands on the board with the defaults, and Start still works
     w.state = null; w.renderHUDShell(); w.onboarding();
@@ -860,7 +868,7 @@ setTimeout(async function () {
   console.log('\nAnti-binge economy (v4)');
   w.go('market');
   w.shopTab = 'market'; w.state.hero.coins = 100000; w.render();
-  ok(d.querySelector('#view').textContent.indexOf('Price surge on') >= 0 && d.querySelector('#view').textContent.indexOf('costs more') >= 0, 'price surge toggle shown, on by default, and explained in a line');
+  ok(d.querySelector('#view #surgeTgl[role="switch"][aria-checked="true"]') !== null && d.querySelector('#view').textContent.indexOf('costs more') >= 0, 'price surge switch shown, on by default, and explained in a line');
   var pBuys = w.state.counters.purchases; w.state.counters.purchases = 0; w.render();
   ok(d.querySelectorAll('#view .howsteps li').length === 3, 'Rewards opens with three steps on how it works');
   w.state.counters.purchases = pBuys || 1; w.render();
@@ -968,8 +976,8 @@ setTimeout(async function () {
   ok(w.SMLCloud.session() === null, 'no session until the user signs in');
   w.openSettings();
   var setTxt = d.querySelector('#modal').textContent;
-  ok(setTxt.indexOf('Cloud sync') >= 0 && setTxt.indexOf('Create account') >= 0 && setTxt.indexOf('Sign in') >= 0, 'settings offers Create account and Sign in when configured');
-  ok(setTxt.indexOf('Reminders OFF') >= 0, 'reminders toggle present (off by default)');
+  ok(d.querySelector('#modal #setsec-account') !== null && setTxt.indexOf('Create account') >= 0 && setTxt.indexOf('Sign in') >= 0, 'settings offers Create account and Sign in when configured');
+  ok(d.querySelector('#modal #setRem[role="switch"][aria-checked="false"]') !== null, 'reminders switch present (off by default)');
   w.closeModal();
   w.state.hero.level = 5; w.state.settings.cloudNudgeOff = false; w.go('today');
   ok(d.querySelector('.nudgebar') !== null, 'cloud nudge banner shows for unsynced progress');
@@ -998,8 +1006,10 @@ setTimeout(async function () {
   console.log('\nFocus → main quest + HUD glance (v7)');
   var fgUI = w.A.addGoal(w.state, { title: 'UI goal' });
   w.go('focus');
-  ok(d.querySelector('#fTask') !== null, 'focus form offers the quest-link selector');
-  ok(d.querySelector('#fTask optgroup[label*="Main"]') !== null, 'main quests grouped in the selector');
+  ok(d.querySelector('.fchip.proj[data-v="g:' + fgUI.id + '"]') !== null || d.querySelector('.fchip.more') !== null, 'focus form offers the main quest as a chip (or behind More)');
+  w.focusMoreOpen = true; w.render();
+  ok(d.querySelector('.fmore .fmg[aria-label="Main quests"] .fchip[data-v="g:' + fgUI.id + '"]') !== null || d.querySelector('.fmore') === null, 'the full list groups main quests');
+  w.focusMoreOpen = false; w.render();
   var tg = Date.now();
   w.A.startFocus(w.state, { work: 25, brk: 0, goalId: fgUI.id, now: tg });
   w.A.tickFocus(w.state, tg + 25 * 60000 + 5); w.A.stopFocus(w.state, tg + 25 * 60000 + 5);
@@ -1146,7 +1156,7 @@ setTimeout(async function () {
   w.openSettings();
   ok(d.querySelector('#modal').textContent.indexOf('Restore save') >= 0, 'Settings offers a restore-previous-save option when a backup exists');
   var beforeRestoreLevel = w.state.hero.level;
-  w.restorePreCloud();
+  w.restorePreCloud(); w.askYes();
   ok(w.state.hero.level !== beforeRestoreLevel && w.state.hero.name === 'Device', 'restore swaps back to the pre-sync save');
   w.SMLCloud.configure({ fetch: null });
   w.localStorage.removeItem('sml.cloud.session.v1');
@@ -1202,7 +1212,7 @@ setTimeout(async function () {
   w.SMLCloud.configure({ fetch: function (url) { boardUrls.push(url);
     return Promise.resolve({ status: 200, ok: true, text: function () { return Promise.resolve('[]'); } }); } });
   w.openSettings();
-  ok(d.querySelector('#modal').textContent.indexOf('Join the leaderboard') >= 0, 'board toggle in cloud settings');
+  ok(d.querySelector('#modal #setBoard[role="switch"][aria-checked="false"]') !== null, 'board switch in cloud settings');
   w.toggleBoard();
   ok(w.state.settings.board === true, 'opt-in stored');
   w.closeModal();
@@ -1311,6 +1321,20 @@ setTimeout(async function () {
   w.focusMode = { work: 40, brk: 8, custom: true }; w.render();
   ok(d.querySelector('#fWork') !== null && d.querySelector('#fBrk') !== null, 'Custom reveals the work/break inputs');
   ok(d.querySelectorAll('#view .focussteps li').length === 0 && d.querySelector('#view').textContent.indexOf('Pick a rhythm') < 0, 'no how-to list on Focus: the chips and the Start label say it');
+  // custom times cannot go under 5 minutes of work
+  var fw = d.querySelector('#fWork');
+  ok(fw.getAttribute('min') === '5', 'the work field says 5 at least');
+  fw.value = '1'; fw.dispatchEvent(new w.Event('input', { bubbles: true }));
+  ok(fw.classList.contains('bad') && d.querySelector('#fCustHint').textContent.indexOf('5 to 180') >= 0 && w.focusMode.work === 40 && d.querySelector('#fStartMin').textContent === '40', 'typing 1 is marked, says the range, and Start keeps 40');
+  fw.dispatchEvent(new w.Event('change', { bubbles: true }));
+  ok(fw.value === '5' && !fw.classList.contains('bad') && w.focusMode.work === 5 && d.querySelector('#fStartMin').textContent === '5', 'leaving the field puts it back to 5');
+  fw.value = '0'; w.startFocus();
+  ok(w.state.activeFocus && w.state.activeFocus.work === 5, 'Start with 0 typed starts 5 minutes, never less');
+  w.state.activeFocus = null; w.focusMode = { work: 40, brk: 8, custom: true }; w.go('focus');
+  var fb = d.querySelector('#fBrk'); fb.value = '90'; fb.dispatchEvent(new w.Event('change', { bubbles: true }));
+  ok(fb.value === '60' && w.focusMode.brk === 60, 'a break over 60 comes back to 60');
+  fw = d.querySelector('#fWork'); fw.value = '45'; fw.dispatchEvent(new w.Event('input', { bubbles: true }));
+  ok(w.focusMode.work === 45 && d.querySelector('#fStartMin').textContent === '45' && !fw.classList.contains('bad'), 'a good number updates Start as you type');
   w.focusMode = { work: 50, brk: 10, custom: false };
   // study music: in-view note always offers a pop-out; the real player is docked & persistent
   w.state.settings.music = 'lofi';
@@ -1407,9 +1431,13 @@ setTimeout(async function () {
   // defeat + comeback tiles show in Stats
   w.go('stats');
   ok(d.querySelector('#view').textContent.indexOf('defeats') >= 0 && d.querySelector('#view').textContent.indexOf('comebacks') >= 0, 'Stats surfaces defeats and comebacks');
-  // hardcore toggle (confirm is stubbed truthy in this harness)
+  // hardcore toggle: turning it on asks first, in the app
   w.state.settings.hardcore = false;
   w.toggleHardcore();
+  ok(w.state.settings.hardcore === false && d.querySelector('#ask.show #askT').textContent === 'Turn on Hardcore?', 'Hardcore asks before it bites');
+  w.askClose();
+  ok(w.state.settings.hardcore === false && d.querySelector('#ask.show') === null, 'Cancel leaves it off');
+  w.toggleHardcore(); w.askYes();
   ok(w.state.settings.hardcore === true, 'hardcore toggles on');
   w.toggleHardcore();
   ok(w.state.settings.hardcore === false, 'hardcore toggles back off');
@@ -1826,13 +1854,13 @@ setTimeout(async function () {
     ok(now && now.querySelector('.item .btn.tick') !== null && now.querySelector('.item .btn.more') !== null, 'Now rows carry the tick (clear) and the ⋯ menu from questRow');
     ok(now && now.querySelector('h3 .chestring .chestchip') !== null, 'the chest ring label carries the chestchip class');
     ok(d.querySelector('#view').textContent.indexOf('Quick Add') < 0 && d.querySelector('#view').textContent.indexOf('Daily quests') < 0, 'the old Quick Add and Daily quests panels are gone');
-    // Coming up
-    var cu = d.querySelector('#view .panel.comingup');
-    ok(cu !== null && cu.textContent.indexOf('Book the train to Lille') >= 0 && cu.textContent.indexOf('Tomorrow') >= 0, 'a quest due tomorrow lists under Coming up > Tomorrow');
-    ok(cu && cu.textContent.indexOf('Hand in the case study') < 0, 'a due-today quest is not repeated under Coming up');
+    // the deadlines line
+    var cu = d.querySelector('#view .dlstrip');
+    ok(cu !== null && cu.textContent.indexOf('Book the train to Lille') >= 0 && cu.textContent.indexOf('Tomorrow') >= 0, 'a quest due tomorrow lists under Tomorrow in the deadlines line');
+    ok(cu && cu.classList.contains('hot') && cu.querySelector('.dlhot').textContent.indexOf('1 due today') >= 0, 'a due-today quest makes the line urgent, counted in red');
     // Habits today
     var hp = d.querySelector('#view .panel.habits');
-    ok(hp !== null && hp.querySelector('.item .btn.tick') !== null && hp.querySelector('.hdots') !== null, 'Habits today lists the good habits with the tick and the week tiles');
+    ok(hp !== null && hp.querySelector('.item .btn.tick') !== null && hp.querySelector('.hdots') === null, 'Habits today lists the good habits with the tick, and leaves the week tiles to the Habits tab');
     ok(hp && hp.querySelector('details.slipped') !== null && hp.querySelector('details.slipped .item.monster .btn.slip') !== null, 'monsters sit behind a Slipped? fold with the I slipped control');
     ok(hp && hp.textContent.indexOf('this wk') >= 0 && hp.querySelector('.wkring') === null, 'a weekly-target habit shows its count in the meta line (the ring is gone: the week tiles show the same thing)');
     // quick actions
@@ -1872,7 +1900,12 @@ setTimeout(async function () {
     w.go('journal');
     ok(d.querySelector('#view #jNote') !== null && d.querySelector('#view .hrbtn') !== null && d.querySelector('#view').textContent.indexOf('saved ✓') >= 0, 'the Journal view renders the shared form with its saved state');
     w.go('today');
-    // Sage's daily line
+    // Sage's daily line: paused by default with the draft (SAGE_PLAN), so Today shows none
+    w.localStorage.removeItem('sml.mascot.day');
+    w.mascotDailyGreet();
+    ok(d.querySelectorAll('#view .sageline').length === 0 && d.querySelector('#view .draft') === null && w.SAGE_PLAN === false, 'with Sage\'s plan paused, Today shows no Sage line and no draft');
+    // the line itself still works when the switch is on
+    w.SAGE_PLAN = true;
     w.localStorage.removeItem('sml.mascot.day');
     w.toggleMascot(false);
     w.mascotDailyGreet();
@@ -1886,12 +1919,12 @@ setTimeout(async function () {
     w.toggleMascot(false);
     w.go('quests'); w.go('today');
     ok(d.querySelectorAll('#view .sageline').length === 1, 'the line survives navigation for the rest of the day');
+    w.SAGE_PLAN = false; w.render();
     // empty Now
     var keep = w.state.quests, keepPlan = w.state.plan;
     w.state.quests = w.state.quests.filter(function (q) { return !q.recurring && q.due !== today; });
     w.state.plan = null; w.render();
-    var hasPicks = w.RPG.dailyDraft(w.state).items.length > 0;
-    ok(hasPicks ? (d.querySelector('#view .panel.now.drafting .draft') !== null && d.querySelector('#view .panel.now .ebox') === null) : d.querySelector('#view .panel.now .ebox') !== null, 'while Sage has picks (habits count) the draft is the list, not an empty state');
+    ok(d.querySelector('#view .panel.now .ebox') !== null && d.querySelector('#view .draft') === null, 'with Sage\'s draft paused, an empty Now shows its empty state even when Sage has picks');
     w.A.setPlan(w.state, []); w.render();   // "Not today": the plain Now panel
     var nowEmpty = d.querySelector('#view .panel.now .ebox');
     ok(nowEmpty !== null && nowEmpty.textContent.indexOf('Nothing due right now') >= 0 && nowEmpty.querySelectorAll('.btn').length === 2, 'an empty Now offers Add a quest and Start focus');
@@ -1999,6 +2032,7 @@ setTimeout(async function () {
 
   console.log('\nDaily Draft, the plan and the won day');
   (function () {
+    w.SAGE_PLAN = true;   // this section tests the draft itself, which is paused by default (SAGE_PLAN in app.js)
     var keep = w.state, today = w.RPG.todayKey();
     var s = w.state = w.RPG.seedPreset(w.RPG.newState('Plan', '🧙'), ['student']);
     s.firstQuestCelebrated = true;
@@ -2054,6 +2088,7 @@ setTimeout(async function () {
     var eve = d.querySelector('#view .logcard.evening');
     ok(eve !== null && eve.textContent.indexOf('Close the day') >= 0 && eve.textContent.indexOf('+15 XP') >= 0, 'past the reminder hour, with something done, it reads as the Evening Debrief');
     w.state = keep; w.render();
+    w.SAGE_PLAN = false;
   })();
 
   console.log('\nGame systems in stages (a brand-new hero)');
@@ -2158,7 +2193,7 @@ setTimeout(async function () {
     ok(d.querySelector('#view .ladder') === null, 'a hero who is not on the staged game sees no ladder');
     w.openSettings();
     ok(d.querySelectorAll('#modal .seg button').length === 3 && d.querySelector('#modal .seg button.on').textContent.indexOf('Classic') >= 0 && d.querySelector('#modal .seg button.on').getAttribute('aria-pressed') === 'true', 'Settings offers Calm, Classic and Hardcore, Classic selected');
-    w.setIntensity('hardcore');
+    w.setIntensity('hardcore'); w.askYes();
     ok(s.settings.intensity === 'hardcore' && s.settings.hardcore === true && d.querySelector('#modal .seg button.on').textContent.indexOf('Hardcore') >= 0, 'Hardcore sets the intensity and the older hardcore flag together');
     w.toggleHardcore();
     ok(s.settings.intensity === 'classic' && s.settings.hardcore === false, 'the old toggle still steps back to Classic');
@@ -2304,6 +2339,7 @@ setTimeout(async function () {
 
   console.log('\nToday as one list');
   (function () {
+    w.SAGE_PLAN = true;   // this section tests the draft itself, which is paused by default (SAGE_PLAN in app.js)
     var keep = w.state, today = w.RPG.todayKey();
     var s = w.state = w.RPG.seedPreset(w.RPG.newState('One', '🧙'), ['student']);
     s.firstQuestCelebrated = true;
@@ -2348,6 +2384,7 @@ setTimeout(async function () {
     w.capAdd();
     ok(w.state.goals.some(function (g) { return g.title.indexOf('internship') >= 0 || g.title.indexOf('Internship') >= 0; }), 'Add on the sheet with the pack form open adds the pack');
     w.state = keep; w.render();
+    w.SAGE_PLAN = false;
   })();
 
   console.log('\nReady for testers: the account sheet, the owl, the install card, privacy');
@@ -2531,6 +2568,7 @@ setTimeout(async function () {
     s.habits.forEach(function (h, i) { h.id = 'h' + i + (i % 2 ? ATTR : JS); });
     s.shop.forEach(function (it, i) { it.id = 'r' + i + JS; });
     w.importSave({ files: [new w.File([JSON.stringify(s)], 'save.json', { type: 'application/json' })] });
+    for (var aw = 0; aw < 40 && !w.askOpen(); aw++) await new Promise(function (r) { setTimeout(r, 25); }); w.askYes();
     await new Promise(function (r) { setTimeout(r, 50); });
     ok(w.state.hero.name === 'Mallory', 'the crafted save imports');
     var SAFE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -2586,6 +2624,7 @@ setTimeout(async function () {
     s.achievements.forEach(function (a) { a.on = P; });
     s.redemption = { streak: P, on: today };
     w.importSave({ files: [new w.File([JSON.stringify(s)], 'save.json', { type: 'application/json' })] });
+    for (var aw = 0; aw < 40 && !w.askOpen(); aw++) await new Promise(function (r) { setTimeout(r, 25); }); w.askYes();
     // the file is read asynchronously: wait for this hero to arrive, not a fixed time
     for (var t0 = 0; t0 < 40 && w.state.hero.name !== 'Mallory'; t0++) await new Promise(function (r) { setTimeout(r, 25); });
     ok(w.state.hero.name === 'Mallory' && w.state.hero.streak === 0 && typeof w.state.log[0].xp === 'number', 'the crafted save imports with its numbers and dates repaired');
@@ -2611,6 +2650,7 @@ setTimeout(async function () {
     var s2 = w.RPG.newState('Ascender'); w.RPG.unlockAll(s2);
     s2.hero.level = w.RPG.ASCEND_LEVEL; s2.hero.boons = { fortune: P };
     w.importSave({ files: [new w.File([JSON.stringify(s2)], 'save.json', { type: 'application/json' })] });
+    for (var aw = 0; aw < 40 && !w.askOpen(); aw++) await new Promise(function (r) { setTimeout(r, 25); }); w.askYes();
     // the file is read asynchronously: wait for this hero to arrive, not a fixed time
     for (var tries = 0; tries < 40 && w.state.hero.name !== 'Ascender'; tries++) await new Promise(function (r) { setTimeout(r, 25); });
     w.openAscend();
@@ -2681,11 +2721,13 @@ setTimeout(async function () {
     w.persist(); w.go('quests');
     ok(d.querySelector('#view .panel.folders') === null, 'no Folders panel before the first folder');
     var nf = [].filter.call(d.querySelectorAll('#view details.addform.big'), function (x) { return x.textContent.indexOf('New folder') >= 0; })[0];
-    ok(nf && nf.textContent.indexOf('like School or Admin') >= 0, 'Side quests offers New folder, saying what it is for');
+    ok(nf && nf.textContent.indexOf('like School or Admin') >= 0, 'New folder is offered, saying what it is for');
     w.openForms.folder = true; w.render();
     d.querySelector('#fName').value = 'School'; w.addFolderUI();
     var f = w.state.folders[0];
     ok(f && f.name === 'School' && d.querySelector('#view .panel.folders details.qfolder[open]') !== null, 'Create adds the folder, and the Folders panel shows it open');
+    ok(d.querySelector('#modal.show .ffill') !== null && d.querySelector('#modal .ffrow') !== null, 'a new folder opens straight onto filling it');
+    w.closeModal();
     ok(d.querySelector('#qFolder') !== null && d.querySelector('#dFolder') !== null && d.querySelector('#gFolder') !== null, 'the add forms now offer a folder');
     // Move to a folder, from the quest's own ⋯ menu
     w.rowMenu('q', qa.id);
@@ -2729,8 +2771,10 @@ setTimeout(async function () {
     var step = w.A.addQuest(w.state, { title: 'Ethics reading', main: cfa.id });
     var fol = w.A.addFolder(w.state, 'Side hustle');
     w.persist(); w.go('focus');
-    ok(d.querySelector('#fTask optgroup[label*="Folders"]') !== null && d.querySelector('#fTask option[value="f:' + fol.id + '"]') !== null, 'the Focus timer offers folders as projects too');
-    ok(d.querySelector('#fTask option[value="q:' + step.id + '"]') !== null, 'a main quest\'s open steps are listed under it, so Focus on it from a step finds it');
+    ok(d.querySelector('.fchip.proj[data-v="f:' + fol.id + '"]') !== null, 'the Focus timer offers folders as projects too');
+    w.focusOnQuest(step.id);
+    ok(d.querySelector('.fchip.proj.on[data-v="g:' + cfa.id + '"]') !== null && d.querySelector('.fsteps .fchip.step.on') !== null && d.querySelector('.fsteps .fchip.step.on').textContent === 'Ethics reading', 'Focus on it from a step lights its main quest, with the step picked under it');
+    w.focusDraft = { label: '', skill: '', goal: '' }; w.render();
     w.focusDraft.goal = 'q:' + step.id; w.focusProjHint();
     ok(d.querySelector('#fProj').textContent.indexOf('CFA certification') >= 0 && d.querySelector('#fProj').textContent.indexOf('no focus yet this month') >= 0, 'picking a step names the main quest it counts for');
     var t0 = Date.now();
@@ -2843,9 +2887,11 @@ setTimeout(async function () {
     var pc = v.querySelectorAll('.fchips[aria-label="Project or quest"] .fchip.proj');
     ok(pc.length === w.FOCUS_CHIPS && pc[0].textContent.indexOf('CFA certification') >= 0, 'at most four project chips, main quests first');
     var more = v.querySelector('.fchip.more');
-    ok(more !== null && /More \(\d+\)/.test(more.textContent) && v.querySelector('.fmore').hidden === true && v.querySelector('#fTask') !== null, 'the rest wait behind More, the full list hidden in the page');
+    ok(more !== null && /More \(\d+\)/.test(more.textContent) && v.querySelector('.fmore') === null && v.querySelector('select#fTask') === null, 'the rest wait behind More, with no drop-down anywhere');
     more.click();
-    ok(d.querySelector('.fmore').hidden === false, 'More opens the full list');
+    var fm = d.querySelector('.fmore');
+    ok(fm !== null && fm.querySelectorAll('.fmg .fchip.proj').length === w.focusLinkCount() && d.querySelector('.fchips[aria-label="Project or quest"]') === null, 'More opens every choice as the same chips, in place of the row');
+    ok(fm.querySelector('.fmgl').textContent === 'Main quests' && fm.querySelector('.fchip.more').textContent === 'Less', 'in groups, main quests first, with Less under the list');
     var sk = d.querySelector('.fchips[aria-label="Life area"] .fchip'); sk.click();
     ok(w.focusDraft.skill === w.state.skills[0].id && d.querySelector('.fchips[aria-label="Life area"] .fchip.on') !== null, 'tapping a life area picks it');
     d.querySelector('.fchips[aria-label="Life area"] .fchip.on').click();
@@ -3198,6 +3244,520 @@ setTimeout(async function () {
     w.AudioContext = savedAC; w.AC = null;
     w.state = keep; w.persist(); w.render();
   })();
+
+  console.log('\nToday for a brand-new hero: one glance, no noise');
+  (function () {
+    var keep = w.state;
+    var s = w.state = w.RPG.seedPreset(w.RPG.newState('Fresh', '🧙'), ['student']);
+    s.stage = { on: true, got: {} }; s.firstQuestCelebrated = true; s.journal = {};
+    w.persist(); w.go('today');
+    var v = d.querySelector('#view');
+    ok(v.querySelector('.draft') === null && v.querySelector('.sageline') === null && v.querySelector('.panel').classList.contains('now'), 'Sage\'s draft and line are paused: the first panel is Now');
+    var panels = [].map.call(v.querySelectorAll('.panel'), function (p) { return p.className; });
+    ok(panels[0].indexOf('now') >= 0 && panels[1].indexOf('habits') >= 0, 'Now and Habits today sit next to each other');
+    var nl = v.querySelector('.nextline');
+    ok(nl === null || (v.querySelector('.panel.habits').compareDocumentPosition(nl) & 4) && nl.querySelector('.nlhow') === null, 'what opens next comes after the lists, as one plain line');
+    ok(d.querySelector('#hud #streakPill') === null && d.querySelector('#hud .hrank') !== null, 'no streak 0 in the banner on day one (the rank name only hides on a phone)');
+    ok(v.querySelector('.todayhead .hi').textContent.indexOf('Fresh') < 0, 'the greeting leaves the name to the banner above it');
+    var dailyRow = v.querySelector('.panel.now .item.q .meta');
+    ok(!dailyRow || dailyRow.textContent.indexOf('every day') < 0, 'a daily on Today does not repeat "every day"');
+    var chip = v.querySelector('.panel.now .chestring .chestchip');
+    ok(!chip || chip.textContent.indexOf('/') < 0, 'the chest ring carries the gift, not a second fraction');
+    ok(v.querySelector('.logcard .archivebtn') === null, 'no Archive button before the first journal entry');
+    var q = s.quests.find(function (x) { return x.recurring; });
+    w.doQuest(q.id); for (var k = 0; k < 6 && d.querySelector('#overlay.show'); k++) w.closeOverlay();
+    ok(d.querySelector('#hud #streakPill') !== null, 'the streak pill appears with the first day kept');
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nFocus overtime: "Still working?" when the break waited');
+  (function () {
+    var keep = w.state, M = 60000;
+    w.state = w.RPG.migrate(w.RPG.newState('Ot', '🧙'));
+    w.persist();
+    function waitSince(min) {          // a 25/5 session whose break has waited `min` minutes
+      w.state.activeFocus = null;
+      w.A.startFocus(w.state, { work: 25, brk: 5, now: Date.now() - (25 + min) * M, label: 'essay' });
+      w.A.tickFocus(w.state); w.persist();
+    }
+    waitSince(2); w.go('focus');
+    var v = d.querySelector('#view');
+    ok(v.textContent.indexOf('TIME FOR A BREAK') >= 0 && v.querySelector('.otask') === null, 'two minutes in, the break card as before');
+    w.state.activeFocus.phaseEnd -= 21 * M; w.checkFocus();      // 21 more minutes on the same screen
+    v = d.querySelector('#view');
+    ok(v.querySelector('.otask') !== null && v.textContent.indexOf('STILL WORKING?') >= 0 && v.querySelector('.otline b').textContent === '23 min', 'at 23 minutes the card turns into the question on its own');
+    var btns = [].map.call(v.querySelectorAll('.otask .fbtns .btn'), function (b) { return b.textContent; });
+    ok(btns.join('|') === 'Collect overtime|Keep working' && v.querySelector('.otask .fextra .linkbtn').textContent.indexOf('wasn') >= 0, 'two answers, and "I wasn\'t working"');
+    ok(w.document.title === '⏳ Still working?', 'the tab title asks too');
+    d.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    ok(w.state.activeFocus.awaitingBreak === true, 'Space does not answer for you');
+    var fm = w.state.counters.focusMin;
+    v.querySelector('.otask .fbtns .btn.go').click();
+    for (var i = 0; i < 6 && d.querySelector('#overlay.show'); i++) w.closeOverlay();
+    ok(w.state.counters.focusMin === fm + 23 && w.state.log[0].min === 23 && w.state.log[0].text.indexOf('overtime') >= 0, 'Collect overtime pays the 23 minutes');
+    ok(w.state.activeFocus.phase === 'break' && d.querySelector('#view .focusbox.rest') !== null, 'then the break starts');
+
+    waitSince(23); w.render();
+    var logLen = w.state.log.length;
+    d.querySelector('#view .otask .fbtns .btn:not(.go)').click();
+    ok(w.state.activeFocus.phase === 'work' && !w.state.activeFocus.awaitingBreak && d.querySelector('#countdown') !== null, 'Keep working: the timer runs again');
+    ok(Math.floor(w.A.focusWorkedMs(w.state) / M) === 48 && w.state.log.length === logLen, 'with the 23 minutes in the session (25 + 23), paid with it later');
+
+    waitSince(23); w.render();
+    d.querySelector('#view .otask .fextra .linkbtn').click();
+    v = d.querySelector('#view');
+    ok(v.querySelector('.otask') === null && v.textContent.indexOf('TIME FOR A BREAK') >= 0 && w.state.activeFocus.otNo === true, '"I wasn\'t working" brings back the plain break card');
+    w.checkFocus();
+    ok(d.querySelector('#view .otask') === null, 'and the question stays away');
+
+    waitSince(w.RPG.FOCUS_OVERTIME_STALE_MIN + 30); w.render();
+    v = d.querySelector('#view');
+    ok(v.querySelector('.otask') === null && v.querySelector('.othelp') !== null && v.querySelector('.othelp').textContent.indexOf('too long') >= 0, 'after 3 hours: the plain card, with one line saying why');
+
+    waitSince(23); w.go('today'); w.checkFocus();
+    ok(d.querySelector('#focuspill').textContent.indexOf('Still working?') >= 0, 'on another tab the focus pill asks');
+    w.overtimeGo();
+    ok(w.tab === 'focus' && d.querySelector('#view .otask') !== null, 'coming back to the app opens Focus, where the question is');
+
+    d.querySelector('#toasts').innerHTML = '';
+    w.state.activeFocus = null;
+    w.A.startFocus(w.state, { work: 25, brk: 5, now: Date.now() - 55 * M, label: 'late' });
+    w.checkFocus();
+    ok(w.state.activeFocus.awaitingBreak && d.querySelector('#toasts').textContent.indexOf('Time for a break') < 0 && d.querySelector('#view .otask') !== null, 'a break found 30 minutes late does not ring: it asks');
+    w.state.activeFocus = null; w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nControls: switches, the tick, the day letters, the project list');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Ctl', '🧙')); w.RPG.unlockAll(w.state); w.persist();
+    w.openSettings();
+    var sw = [].map.call(d.querySelectorAll('#modal .setcard .tgl'), function (b) { return b.id + ':' + b.getAttribute('role') + ':' + b.getAttribute('aria-checked'); });
+    ok(sw.join('|') === 'setSage:switch:true|setStats:switch:false|setSound:switch:true|setRem:switch:false', 'Sage, Detailed stats, Sound and Reminders are switches in their section cards');
+    ok(d.querySelector('#modal').textContent.indexOf(' ON') < 0 && d.querySelector('#modal').textContent.indexOf(' OFF') < 0, 'no ON / OFF words: the switch shows it');
+    var sb = d.querySelector('#setSound');
+    sb.click();
+    ok(w.state.settings.sound === false && d.querySelector('#setSound') === sb && sb.getAttribute('aria-checked') === 'false', 'Sound flips in place, the same button, so the knob can slide');
+    sb.click();
+    w.toggleMascotSetting();
+    ok(d.querySelector('#setSage').getAttribute('aria-checked') === 'false' && w.state.settings.mascot === false, 'Sage flips in place');
+    w.toggleMascotSetting();
+    ok(d.querySelector('#modal .legal a[href="privacy.html"]') !== null && d.querySelector('#modal .legal a[href="terms.html"]') !== null, 'Privacy and Terms sit in their own quiet line');
+    var dw = d.querySelector('#modal .daysrow .dow');
+    ok(dw.getAttribute('aria-pressed') === 'false' && dw.getAttribute('aria-label') === 'Mon', 'a rest day says its day and whether it is picked');
+    dw.click();
+    ok(d.querySelector('#modal .daysrow .dow').getAttribute('aria-pressed') === 'true' && w.state.settings.restDays.indexOf(1) >= 0, 'picking it updates in place');
+    dw.click();
+    w.closeModal();
+    w.toggleSound();
+    ok(w.state.settings.sound === false, 'a switch called with Settings closed still stores the choice'); w.toggleSound();
+    // the Switch sheet: the tick tile over a real checkbox
+    var q = w.A.addQuest(w.state, { title: 'Write intro' });
+    w.A.startFocus(w.state, { work: 25, brk: 5, now: Date.now() - 6 * 60000, questId: q.id }); w.persist(); w.go('focus');
+    var swb = d.querySelector('#view .ftask .swbtn');
+    ok(swb !== null && !swb.classList.contains('linkbtn'), 'Switch on the running timer is a pill, not a bare link');
+    w.openSwitchTask();
+    var cb = d.querySelector('#swDone');
+    ok(cb.classList.contains('sr-only') && d.querySelector('.swdone .tick') !== null, 'I finished: the quest tick, over the real checkbox');
+    d.querySelector('.swdone').click();
+    ok(cb.checked === true && w.switchDoneChecked === true, 'tapping the line ticks it');
+    w.closeSwitchTask(); w.state.activeFocus = null;
+    // More with many choices: grouped chips and a Find field
+    for (var i = 0; i < 14; i++) w.A.addGoal(w.state, { title: 'Project ' + i });
+    w.A.addGoal(w.state, { title: 'Spanish B2' });
+    w.focusDraft = { label: '', skill: '', goal: '' }; w.focusMoreOpen = false; w.persist(); w.go('focus');
+    ok(d.querySelector('.fmfind') === null, 'no Find field on the short row');
+    d.querySelector('.fchip.more').click();
+    var find = d.querySelector('.fmore .fmfind');
+    ok(find !== null && w.focusLinkCount() > w.FOCUS_FILTER_AT, 'past 12 choices the list has a Find field');
+    find.value = 'span'; w.focusFilter(find);
+    var shown = [].filter.call(d.querySelectorAll('.fmore .fchip.proj'), function (c) { return !c.hidden; });
+    ok(shown.length === 1 && shown[0].textContent.indexOf('Spanish B2') >= 0 && d.querySelector('.fmore .fmnone').hidden === true, 'Find keeps only what matches');
+    find.value = 'zzz'; w.focusFilter(find);
+    ok(d.querySelector('.fmore .fmnone').hidden === false, 'and says when nothing does');
+    find.value = 'span'; w.focusFilter(find);
+    shown[0].click();
+    var first = d.querySelector('.fchips[aria-label="Project or quest"] .fchip.proj');
+    ok(d.querySelector('.fmore') === null && first.classList.contains('on') && first.textContent.indexOf('Spanish B2') >= 0, 'a pick folds the list back, the pick lit first in the row');
+    w.focusDraft = { label: '', skill: '', goal: '' }; w.focusMoreOpen = false;
+    w.state = keep; w.persist(); w.render();
+  })();
+
+  console.log('\nIn-app questions instead of browser dialogs');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Ask', '🧙')); w.RPG.unlockAll(w.state); w.persist(); w.render();
+    // completing a main quest with open steps
+    var g = w.A.addGoal(w.state, { title: 'Thesis' });
+    w.A.addQuest(w.state, { title: 'Chapter 1', main: g.id }); w.A.addQuest(w.state, { title: 'Chapter 2', main: g.id });
+    w.doGoal(g.id);
+    var ask = d.querySelector('#ask.show');
+    ok(ask !== null && ask.getAttribute('role') === 'alertdialog' && ask.querySelector('#askB').textContent.indexOf('0/2') >= 0 && !w.state.goals.find(function (x) { return x.id === g.id; }).doneOn, 'an unfinished main quest asks first, with its steps');
+    ok(ask.classList.contains('modal') && ask.querySelector('.box.askbox') !== null, 'in the same sheet look as the app\'s other dialogs');
+    ok(d.activeElement && d.activeElement.id === 'askYes', 'the keyboard starts on the answer for a harmless question');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    ok(d.querySelector('#ask.show') === null && !w.state.goals.find(function (x) { return x.id === g.id; }).doneOn, 'Esc cancels, nothing changes');
+    w.doGoal(g.id); d.querySelector('#askYes').click();
+    ok(!!w.state.goals.find(function (x) { return x.id === g.id; }).doneOn, 'Complete it completes it');
+    // deleting a life area: a danger question, named safely
+    var sk = w.A.addSkill(w.state, '<b>Evil</b>', '🧪');
+    w.delSkill(sk.id);
+    ask = d.querySelector('#ask.show');
+    ok(ask.querySelector('#askT').textContent.indexOf('<b>Evil</b>') >= 0 && ask.querySelector('#askT b') === null, 'a life area\'s name is shown as text, never as markup');
+    ok(ask.querySelector('#askYes').classList.contains('danger') && d.activeElement.id === 'askNo', 'a delete is red, and the keyboard starts on Cancel');
+    d.querySelector('#askNo').click();
+    ok(w.state.skills.some(function (x) { return x.id === sk.id; }), 'Cancel keeps the life area');
+    w.delSkill(sk.id); w.askYes();
+    ok(!w.state.skills.some(function (x) { return x.id === sk.id; }), 'Delete removes it');
+    // Settings stays under the question
+    w.openSettings();
+    w.setIntensity('hardcore');
+    ok(d.querySelector('#modal.show') !== null && d.querySelector('#ask.show') !== null, 'the question opens above Settings, which stays open under it');
+    d.querySelector('#ask').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    ok(d.querySelector('#ask.show') === null && d.querySelector('#modal.show') !== null && w.state.settings.intensity !== 'hardcore', 'a tap outside cancels, and Settings is still there');
+    // Reset everything: two questions, the second one red
+    w.resetAll();
+    ok(d.querySelector('#askT').textContent === 'Delete all progress?', 'Reset asks once');
+    w.askYes();
+    ok(d.querySelector('#ask.show #askT').textContent === 'Really delete everything?' && w.state !== null, 'and once more before anything is deleted');
+    w.askClose();
+    ok(w.state !== null && w.localStorage.getItem(w.RPG.KEY) !== null, 'Keep my save keeps it');
+    w.closeModal();
+    // the weekly boss
+    w.A.setBoss(w.state, { title: 'Exam dragon' }); w.render();
+    w.abandonBoss();
+    ok(d.querySelector('#askT').textContent === 'Let the boss go?' && w.state.boss && !w.state.boss.doneOn, 'letting the boss go asks first');
+    w.askYes();
+    ok(d.querySelector('#ask.show') === null, 'and closes once answered');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nThe music player never covers the timer');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Mp', '🧙')); w.state.settings.music = 'lofi';
+    w.A.startFocus(w.state, { work: 25, brk: 5, now: Date.now() - 5 * 60000 }); w.persist(); w.go('focus');
+    var host = d.querySelector('#smlmusic'), slot = d.querySelector('#view #mpSlot');
+    ok(host !== null && slot !== null && host.classList.contains('inslot'), 'on Focus the player sits in its own slot under the timer, not in the corner');
+    ok((d.querySelector('#view .fbtns').compareDocumentPosition(slot) & 4) !== 0, 'the slot comes after Pause and Stop & collect');
+    w.go('today');
+    ok(d.querySelector('#smlmusic') === host && !host.classList.contains('inslot') && host.style.top === '', 'on other tabs the same player (still playing) docks in the corner again');
+    w.go('focus');
+    ok(d.querySelector('#smlmusic') === host && host.classList.contains('inslot'), 'and comes back to the slot on Focus, never rebuilt');
+    w.hideMusicPlayer();
+    ok(d.querySelector('#smlmusic') === null && d.querySelector('#mpSlot') === null, 'hiding the player takes its slot away too');
+    w.state.activeFocus = null; w.musicHiddenFor = null;
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nSettings in sections');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Set', '🧙')); w.RPG.unlockAll(w.state); w.persist(); w.render();
+    w.openSettings();
+    var heads = [].map.call(d.querySelectorAll('#modal .setsec .sethead'), function (h) { return h.textContent; });
+    ok(heads.join('|') === 'Account|Appearance|Sound and reminders|Game rules|Help|Your save|Start over', 'signed out: seven sections in order, no Friends section');
+    ok(d.querySelector('#modal .sethd #setClose[aria-label="Close"]') !== null && [].filter.call(d.querySelectorAll('#modal .btn'), function (b) { return b.textContent.trim() === 'Close'; }).length === 0, 'Close is the x in the header, no Close button at the bottom');
+    var reset = d.querySelectorAll('#setsec-reset button');
+    ok(reset.length === 1 && reset[0].classList.contains('danger') && reset[0].textContent.indexOf('Reset everything') >= 0, 'Reset everything stands alone in Start over');
+    var order = [].map.call(d.querySelectorAll('#modal .setsec'), function (x) { return x.id; });
+    ok(order.indexOf('setsec-save') === order.indexOf('setsec-reset') - 1, 'Your save sits right above Start over, as the reset question says');
+    ok(d.querySelector('#setsec-look .setlink').textContent.indexOf('Dungeon') >= 0, 'Character & theme names the theme in use');
+    ok(d.querySelector('#setsec-rules .seg') !== null && d.querySelectorAll('#setsec-rules .daysrow .dow').length === 7, 'Game rules holds the intensity and the rest days');
+    ok(d.querySelector('#setsec-save #importFile') !== null && d.querySelector('#setsec-help') !== null, 'Import still has its file picker, Help its rows');
+    // every function is still reachable from its row
+    var labels = [].map.call(d.querySelectorAll('#modal .setlink'), function (b) { return b.textContent; }).join(' | ');
+    ['Character & theme', 'How it works', 'Interactive tour', 'Export save', 'Import save', 'Reset everything'].forEach(function (t) { ok(labels.indexOf(t) >= 0, 'Settings still offers ' + t); });
+    // a redraw keeps the scroll position
+    var box = d.querySelector('#modal .setsheet'); box.scrollTop = 300;
+    w.openSettings();
+    ok(d.querySelector('#modal .setsheet').scrollTop === box.scrollTop, 'redrawing the sheet keeps where you were');
+    ok((function () { try { w.openSettings('friends'); return true; } catch (e) { return false; } })(), 'opening at a section that is not there does no harm');
+    w.closeModal();
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nImporting a save asks first');
+  await (async function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Current', '🧙')); w.persist(); w.render();
+    var other = w.RPG.newState('<img class="pwn" src=x>Visitor', '🧙'); other.hero.level = 7;
+    var input = { files: [new w.File([JSON.stringify(other)], 'save.json', { type: 'application/json' })], value: 'C:\\fakepath\\save.json' };
+    w.importSave(input);
+    for (var i = 0; i < 40 && !w.askOpen(); i++) await new Promise(function (r) { setTimeout(r, 25); });
+    var body = d.querySelector('#ask.show #askB');
+    ok(body !== null && body.textContent.indexOf('Lv.7') >= 0 && body.textContent.indexOf('Current') >= 0 && w.state.hero.name === 'Current', 'an import asks first, naming both heroes, and changes nothing yet');
+    ok(body.querySelector('img') === null && body.textContent.indexOf('<img') >= 0, 'the file\'s hero name shows as text, never as markup');
+    ok(d.querySelector('#askYes').classList.contains('danger') && input.value === '', 'replacing a hero is a red question, and the same file can be picked again');
+    w.askClose();
+    ok(w.state.hero.name === 'Current', 'Cancel keeps the current hero');
+    w.importSave({ files: [new w.File(['{not json'], 'bad.json', { type: 'application/json' })] });
+    await new Promise(function (r) { setTimeout(r, 60); });
+    ok(!w.askOpen() && d.querySelector('#toasts').textContent.indexOf('not a valid save') >= 0, 'a broken file says so, with no question');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nFolders, clearer');
+  (function () {
+    var keep = w.state;
+    // a short list: New folder waits at the foot of Side quests
+    w.state = w.RPG.migrate(w.RPG.newState('Short', '🧙'));
+    ['One', 'Two'].forEach(function (t) { w.A.addQuest(w.state, { title: t }); });
+    w.persist(); w.go('quests');
+    ok(w.unfiledCount() < w.FOLDER_HINT_AT && d.querySelector('#view .fintro') === null && [].some.call(d.querySelectorAll('#view .panel details.addform.big'), function (x) { return x.textContent.indexOf('New folder') >= 0; }), 'a short list keeps New folder at the foot of Side quests');
+    // a long list: it moves to the top
+    ['Pay rent', 'Renew passport', 'Call the bank', 'Strategy reading', 'Finance set', 'Case prep'].forEach(function (t) { w.A.addQuest(w.state, { title: t }); });
+    var thesis = w.A.addGoal(w.state, { title: 'Thesis' });
+    w.render();
+    var intro = d.querySelector('#view .fintro');
+    ok(intro !== null && intro.textContent.indexOf('New folder') >= 0 && (intro.compareDocumentPosition(d.querySelector('#view .panel.mains')) & 4) !== 0, 'a long list offers New folder at the top, above the quests');
+    ok(d.querySelectorAll('#view details.addform').length === [].filter.call(d.querySelectorAll('#view details.addform'), function (x) { return x.textContent.indexOf('New folder') < 0; }).length + 1, 'and only there, once');
+    ok(d.querySelector('#view .qsechead') === null, 'no "Not in a folder" heading before there are folders');
+    // create, then fill in one go
+    w.openForms.folder = true; w.render();
+    d.querySelector('#fName').value = 'School'; w.addFolderUI();
+    var f = w.state.folders[0];
+    var rows = [].slice.call(d.querySelectorAll('#modal .ffrow'));
+    ok(rows.length === w.unfiledCount() && d.querySelector('#modal .fflabel').textContent === 'Main quests', 'Fill lists every quest not in a folder, main quests first');
+    ok(d.querySelector('#ffGo').disabled === true, 'Add waits for a tick');
+    function tick(t) { var r = rows.filter(function (x) { return x.textContent.indexOf(t) >= 0; })[0]; r.click(); return r; }
+    tick('Strategy reading'); tick('Case prep'); var th = tick('Thesis');
+    ok(th.getAttribute('aria-pressed') === 'true' && d.querySelector('#ffGo').textContent === 'Add 3 quests', 'each tick counts on the button');
+    tick('Case prep');
+    ok(d.querySelector('#ffGo').textContent === 'Add 2 quests', 'a second tap takes it back out');
+    d.querySelector('#ffGo').click();
+    ok(d.querySelector('#modal.show') === null && w.state.goals.find(function (g) { return g.id === thesis.id; }).folder === f.id && w.state.quests.find(function (q) { return q.title === 'Strategy reading'; }).folder === f.id && !w.state.quests.find(function (q) { return q.title === 'Case prep'; }).folder, 'Add files exactly the ticked quests');
+    var box = d.querySelector('#view .qfolder');
+    ok(box.open && box.querySelector('summary .ficon') !== null && [].map.call(box.querySelectorAll('.fgl'), function (x) { return x.textContent; }).join('|') === 'Main quests|Side quests', 'the folder opens, with its icon and a label per kind inside');
+    var head = d.querySelector('#view .qsechead');
+    ok(head !== null && head.textContent.indexOf('Not in a folder') >= 0 && head.querySelector('.cnt').textContent === String(w.unfiledCount()) && (head.compareDocumentPosition(d.querySelector('#view .panel.mains')) & 4) !== 0, 'the rest sit under "Not in a folder", with how many');
+    ok(box.querySelector('.fmovein') !== null, 'a folder with quests can take more in');
+    // an empty folder says so and offers its quests
+    w.A.addFolder(w.state, 'Admin'); w.render();
+    var admin = w.state.folders[1]; w.A.toggleFolder(w.state, admin.id, true); w.render();
+    var empty = d.querySelectorAll('#view .qfolder')[1].querySelector('.fempty');
+    ok(empty !== null && empty.querySelector('.btn').textContent === 'Add quests', 'an empty folder offers Add quests');
+    w.rowMenu('f', admin.id);
+    ok([].some.call(d.querySelectorAll('#modal .rmact'), function (b) { return b.textContent.indexOf('Add quests') >= 0; }), 'and so does its ⋯ menu');
+    w.closeModal();
+    w.folderFill(admin.id); w.closeModal();
+    ok(!w.state.quests.some(function (q) { return q.folder === admin.id; }), 'Not now files nothing');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nDetailed stats, opt-in');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Nerd', '🧙')); w.RPG.unlockAll(w.state);
+    var today = w.RPG.todayKey();
+    w.state.log.push({ day: today, icon: '⚔️', text: 'x', xp: 25, coins: 12 }, { day: today, icon: '⏳', text: 'Focus session: 50 min', xp: 60, coins: 30, min: 50 });
+    w.persist(); w.go('stats');
+    ok(d.querySelector('#view .daybyday') === null && d.querySelector('#view .alltime') === null, 'off by default: Progress stays as it is');
+    w.openSettings();
+    var sw = d.querySelector('#setsec-look #setStats');
+    ok(sw !== null && sw.getAttribute('role') === 'switch' && sw.getAttribute('aria-checked') === 'false', 'the switch sits in Appearance, off');
+    w.toggleDetailedStats();
+    ok(w.state.settings.detailedStats === true && sw.getAttribute('aria-checked') === 'true', 'it turns on');
+    w.closeModal(); w.render();
+    var tb = d.querySelectorAll('#view .daytable tbody tr');
+    ok(tb.length === w.STATS_DAYS && tb[0].querySelector('th').textContent === 'Today', 'Day by day: one row a day, newest first');
+    var heads = [].map.call(d.querySelectorAll('#view .daytable thead th[title]'), function (x) { return x.getAttribute('title'); });
+    ok(heads.join('|') === 'XP|Coins earned|Coins spent|Quests cleared|Habits ticked|Focus', 'columns for XP, coins in and out, quests, habits and focus');
+    var cells = [].map.call(tb[0].querySelectorAll('td'), function (x) { return x.textContent; });
+    ok(cells[0] === '85' && cells[1] === '42' && cells[2] === '·' && cells[5] === '50m', 'today\'s row adds up the log, zeros as a dot');
+    ok(d.querySelector('#view .daytable tfoot th').textContent === w.STATS_DAYS + ' days', 'with a totals row');
+    ok(d.querySelector('#view .alltime .statgrid') !== null && d.querySelector('#view .alltime').textContent.indexOf('quests cleared') >= 0, 'and an All time panel');
+    // before the Market opens, no coin columns
+    w.state.stage = { on: true, got: {} }; w.render();
+    var heads2 = [].map.call(d.querySelectorAll('#view .daytable thead th[title]'), function (x) { return x.getAttribute('title'); });
+    ok(heads2.indexOf('Coins earned') < 0 && heads2.indexOf('XP') >= 0, 'coins wait for the Market, like everywhere else');
+    w.toggleDetailedStats(); w.render();
+    ok(d.querySelector('#view .daybyday') === null, 'turning it off takes the panels away');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nIcons: one look');
+  (function () {
+    var names = w.SKILL_EMOJIS.map(function (e) { return w.PX.forEmoji(e); });
+    ok(names.every(function (n) { return !!n; }), 'every life-area choice has a pixel drawing');
+    ok(names.every(function (n, i) { return names.indexOf(n) === i; }), 'and no two choices draw the same picture');
+    ok(['🏀', '🏊', '🚴', '🎹', '🍳'].every(function (e) { return !!w.PX.forEmoji(e); }), 'emoji taken out of the grid still draw in older saves');
+    ok(['📞', '🎤', '🎂', '⏰', '🐱', '🪴', '😊'].every(function (e) { return !!w.PX.forEmoji(e); }), 'typed emoji with the same object already drawn get that drawing');
+    ok(!w.PX.forEmoji('👍') && !w.PX.forEmoji('🍣'), 'emoji with no drawing are left as the player typed them');
+    var coloured = ['dumbbell', 'people', 'gamepad', 'tv', 'cup', 'run', 'book', 'camera', 'laptop', 'car', 'plane', 'paw', 'pawn', 'ball', 'music', 'chart', 'home'];
+    /* PX.color / PX.icon return a <use> of a shared symbol (#px-NAME, or
+       #px-NAME-m for the one-colour version): the colours live there */
+    function sym(html) { var id = (html.match(/href="#([^"]+)"/) || [])[1]; var el = id && d.getElementById(id); return el ? el.innerHTML : ''; }
+    ok(coloured.every(function (n) { return /#[0-9a-f]{6}/i.test(sym(w.PX.color(n))); }), 'content icons draw in colour, like their neighbours');
+    var tab = sym(w.PX.icon('home'));
+    ok(tab !== '' && !/#[0-9a-f]{6}/i.test(tab), 'the tab bar keeps its one-colour icons');
+  })();
+  console.log('\nToasts, empty states, loading: one voice');
+  (function () {
+    var src = require('fs').readFileSync(require('path').join(__dirname, 'app.js'), 'utf8');
+    var calls = src.split('toast(').slice(1).map(function (c) { return c.split(');')[0]; });
+    var dashed = calls.filter(function (c) { return /^'[^']*\s-\s/.test(c) || /'\s-\s[^']*'/.test(c.slice(0, 200)); });
+    ok(dashed.length === 0, 'no toast joins two parts with " - "' + (dashed.length ? ' -> ' + dashed.slice(0, 3).join(' | ') : ''));
+    var stops = calls.filter(function (c) { var m = c.match(/^'([^']*)'\s*(,|$)/); return m && /\.\s*(<\/span>)?$/.test(m[1]); });
+    ok(stops.length === 0, 'and none ends with a full stop' + (stops.length ? ' -> ' + stops.slice(0, 3).join(' | ') : ''));
+    ok(w.toastMs('Saved') === 3000 && w.toastMs('x'.repeat(400)) === 8000, 'a short toast stays 3 s, a long one longer, never past 8 s');
+    ok(w.toastMs('No', 'dmg') === 4500, 'an error stays at least 4.5 s');
+    var t0 = d.querySelectorAll('#toasts .toast').length;
+    w.toast('<span class="h">Nope</span>', 'dmg');
+    var last = d.querySelector('#toasts .toast:last-child');
+    ok(d.querySelectorAll('#toasts .toast').length === t0 + 1 && last.classList.contains('dmg'), 'an error toast carries the error style');
+  })();
+  console.log('\nOnboarding is a stage of its own');
+  (function () {
+    var keep = w.state;
+    // Reset everything from Progress: the life-areas row lives inside the page there
+    w.go('stats'); w.state = null; w.renderHUDShell();
+    ok(d.querySelector('#wrap > #skillsRow') !== null, 'the first-run shell keeps the life-areas row (it used to be wiped on Progress)');
+    w.state = keep; w.render();
+    ok(d.querySelector('#skillsRow') !== null, 'and the next hero renders without a crash');
+    w.state = null; w.ob = w.obFresh(); w.cap = null; w.renderHUDShell(); w.onboarding();
+    var m = d.querySelector('#modal');
+    ok(d.body.classList.contains('firstrun'), 'with no hero yet, the placeholder app is hidden (body.firstrun)');
+    ok(m.classList.contains('show') && m.classList.contains('obstage') && m.querySelector('.box.obwiz .obmain') !== null && m.querySelector('.box.obwiz .obfoot') !== null, 'the wizard opens as the first-run stage: the step above, the actions below');
+    ok(m.querySelector('.obtop svg') !== null && m.querySelectorAll('.obtop .tdots i').length === 3, 'the wordmark and the three-step progress sit on top');
+    ok(m.querySelector('.obfoot #obNext') !== null && m.querySelector('.obfoot .obacct') !== null && m.textContent.indexOf('Skip') < 0, 'step 1: Continue in the pinned bar, the account link under it, no Skip');
+    d.querySelector('#obName').value = 'Stage'; w.obNameCheck(); w.obNext();
+    var foot = m.querySelector('.obfoot .obfrow');
+    ok(foot.textContent.indexOf('Back') >= 0 && foot.textContent.indexOf('Skip') >= 0 && foot.querySelector('#obNext') !== null, 'step 2: Back, Skip and Continue in one row');
+    ok(m.querySelector('.obmain .btn') === null || m.querySelector('.obmain').textContent.indexOf('Skip') < 0, 'and Skip is never above the questions, where the first focus lands');
+    w.closeModal();
+    ok(m.className === 'modal', 'closing it leaves no stage behind for other dialogs');
+    w.state = keep; w.persist(); w.render();
+    ok(!d.body.classList.contains('firstrun'), 'once there is a hero, the app is back');
+    w.openSettings();
+    ok(!m.classList.contains('obstage'), 'Settings opens as its usual sheet');
+    w.closeModal();
+  })();
+  console.log('\nRows tell themselves apart');
+  (function () {
+    var keep = w.state;
+    var undrawn = w.QUEST_ICONS.concat(w.SHOP_ICONS).map(function (x) { return x[1]; }).filter(function (e) { return !w.PX.forEmoji(e); });
+    ok(undrawn.length === 0, 'every quest and reward icon has a pixel drawing' + (undrawn.length ? ' -> ' + undrawn.join(' ') : ''));
+    var cases = [['Email Prof. Martin about thesis', '📨'], ['Pay rent', '💰'], ['Read 20 pages', '📚'], ['Book train to Lille', '✈️'], ['Book dentist', '🩺'],
+      ['Solve one practice problem', '🧠'], ['Practice guitar 20 min', '🎵'], ['🍕 Pizza with the team', ''], ['Something vague', '']];
+    var wrong = cases.filter(function (c) { return w.questIcon(c[0]) !== c[1]; }).map(function (c) { return c[0] + '=' + w.questIcon(c[0]); });
+    ok(wrong.length === 0, 'a quest takes its icon from its own words, none when nothing fits or the player chose one' + (wrong.length ? ' -> ' + wrong.join(', ') : ''));
+    var presets = [];
+    w.RPG.PATHS.forEach(function (p) { (p.quests || []).forEach(function (q) { presets.push(q[0]); }); (p.goodHabits || []).forEach(function (h) { presets.push(h[0]); }); });
+    var bare = presets.filter(function (q) { return !w.questIcon(q); });
+    ok(bare.length === 0, 'every starter quest and habit gets one' + (bare.length ? ' -> ' + bare.join(' | ') : ''));
+    w.state = w.RPG.migrate(w.RPG.newState('Rows', '🧙')); w.RPG.unlockAll(w.state);
+    var mind = w.state.skills[0];
+    w.A.addQuest(w.state, { title: 'Pay rent', skillId: mind.id });
+    w.A.addQuest(w.state, { title: 'Something vague', skillId: mind.id });
+    w.persist(); w.go('quests');
+    var rows = [].slice.call(d.querySelectorAll('#view .item.q'));
+    var pay = rows.filter(function (r) { return r.textContent.indexOf('Pay rent') >= 0; })[0];
+    var vague = rows.filter(function (r) { return r.textContent.indexOf('Something vague') >= 0; })[0];
+    ok(pay.querySelector('.title .qic') !== null && pay.querySelector('.meta').textContent.indexOf(mind.icon) < 0 && pay.querySelector('.meta').textContent.indexOf(mind.name) >= 0, 'a row with its own icon names its life area without a second icon');
+    ok(vague.querySelector('.title .qic') === null && vague.querySelector('.meta').textContent.indexOf(mind.name) >= 0, 'a row with no fitting icon keeps the life area as it was');
+    // life areas from the onboarding merge never share a drawing
+    var dup = [];
+    [['student', 'founder'], ['founder', 'creative'], ['student', 'athlete', 'founder']].forEach(function (ids) {
+      var s = w.RPG.seedPreset(w.RPG.newState('M', '🧙'), ids), seen = {};
+      s.skills.forEach(function (k) { var n = w.PX.forEmoji(k.icon); if (seen[n]) dup.push(ids.join('+') + ':' + k.name); seen[n] = 1; });
+    });
+    ok(dup.length === 0, 'merged life areas each have their own drawing (Build was a second hammer)' + (dup.length ? ' -> ' + dup.join(', ') : ''));
+    ok(w.shopIcon('New headphones', 'market') === '🎧' && w.shopIcon('Instagram before 1 PM', 'black') === '📱', 'headphones are headphones, not a phone');
+    ok(w.shopIcon('Day trip', 'market') !== '🎁' && w.shopIcon('Zzyzx', 'market') === '🎁' && w.shopIcon('Zzyzx', 'hotel') === '🛏️', 'more rewards find their own picture; the rest fall back by section');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nIcons everywhere a list repeats');
+  (function () {
+    var keep = w.state;
+    ok(w.PX.forEmoji('🏊') === 'swim' && w.PX.forEmoji('🚴') === 'bike' && w.PX.forEmoji('🧗') === 'climb' && w.PX.forEmoji('🎹') === 'piano' && w.PX.forEmoji('🍕') === 'pizza', 'swimming, cycling, climbing, piano and pizza have drawings of their own');
+    ['🏊', '🚴', '🧗', '🎹'].forEach(function (e) { ok(w.SKILL_EMOJIS.indexOf(e) >= 0, e + ' is back in the life-area picker'); });
+    ok(w.questIcon('Climbing gym session') === '🧗' && w.questIcon('Practice piano scales') === '🎹' && w.questIcon('Gym workout') === '💪', 'a named sport wins over the gym');
+    var monsters = ['Doomscrolling', 'Instagram before 1 PM', 'Late-night YouTube', 'Snoozing alarm', 'Gaming before work is done'];
+    ok(monsters.every(function (m) { return !!w.questIcon(m); }), 'the usual bad habits get an icon too');
+    ok(w.shopIcon('Pizza night', 'market') === '🍕' && w.shopIcon('🎸 New strings', 'market') === '🎸' && w.shopIcon('🍣 Sushi night', 'market') === '🎁', 'a reward picture: the player\'s emoji when it has a drawing, then the words, then the section');
+    w.state = w.RPG.migrate(w.RPG.newState('Icons', '🧙')); w.RPG.unlockAll(w.state);
+    var g = w.A.addGoal(w.state, { title: 'Triathlon' });
+    w.A.addQuest(w.state, { title: 'Swim 1 km', main: g.id });
+    w.A.addHabit(w.state, { title: 'Doomscrolling', type: 'bad' });
+    w.persist(); w.go('quests');
+    var step = [].filter.call(d.querySelectorAll('#view .step'), function (s) { return s.textContent.indexOf('Swim 1 km') >= 0; })[0];
+    ok(step && step.querySelector('.qic use').getAttribute('href') === '#px-swim', 'a main quest\'s step shows its icon');
+    w.go('habits');
+    var mon = [].filter.call(d.querySelectorAll('#view .item.monster'), function (r) { return r.textContent.indexOf('Doomscrolling') >= 0; })[0];
+    ok(mon && mon.querySelector('.title .qic') !== null && mon.querySelector('.title').textContent.trim().indexOf('Doomscrolling') === 0, 'and so does a monster, without changing its title text');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nDeadlines on Today: ahead of time, and urgent on the day');
+  (function () {
+    var keep = w.state;
+    function off(n) { var x = new Date(); x.setDate(x.getDate() + n); return w.RPG.todayKey(x); }
+    w.state = w.RPG.migrate(w.RPG.newState('Dl', '🧙')); w.state.settings.cloudNudgeOff = true;
+    w.persist(); w.go('today');
+    ok(d.querySelector('#view .dlstrip') === null, 'nothing dated: no deadlines line at all');
+    var far = w.A.addQuest(w.state, { title: 'Renew passport', due: off(20) });
+    w.render();
+    ok(d.querySelector('#view .dlstrip') === null, 'a date three weeks out stays off Today');
+    var exam = w.A.addQuest(w.state, { title: 'Marketing exam', due: off(3) });
+    w.render();
+    var dl = d.querySelector('#view .dlstrip');
+    ok(dl !== null && !dl.classList.contains('hot') && !dl.open && dl.querySelector('summary').textContent.indexOf('Marketing exam in 3 days') >= 0, 'an exam in 3 days shows ahead of time, calm and folded');
+    ok((dl.compareDocumentPosition(d.querySelector('#view .panel.now')) & 4) !== 0 && d.querySelector('#view .panel').classList.contains('now'), 'it sits above Now, and Now is still the first panel');
+    var essay = w.A.addQuest(w.state, { title: 'Hand in essay', due: off(0) });
+    var bill = w.A.addQuest(w.state, { title: 'Pay the phone bill', due: off(1) });
+    w.render();
+    dl = d.querySelector('#view .dlstrip');
+    ok(dl.classList.contains('hot') && dl.querySelector('.dlhot').textContent === '1 due today' && dl.querySelector('.dlnext').textContent.indexOf('Pay the phone bill tomorrow') >= 0, 'due today turns it red and counted, with the next one still named');
+    dl.querySelector('summary').click();
+    var groups = [].map.call(dl.querySelectorAll('.logday'), function (g) { return g.textContent; });
+    ok(groups.join('|') === 'Today|Tomorrow|This week' && dl.querySelectorAll('.ag').length === 3, 'open, the list runs nearest first: Today, Tomorrow, This week');
+    ok(dl.querySelector('.logday').classList.contains('hot') && dl.querySelector('.ag').classList.contains('today'), 'today\'s group and row are marked urgent');
+    w.state.quests.find(function (q) { return q.id === essay.id; }).due = off(-1); w.render();
+    dl = d.querySelector('#view .dlstrip');
+    ok(dl.open && dl.querySelector('.dlhot').textContent === '1 late' && dl.querySelector('.logday').textContent === 'Late', 'something late opens the line by itself, late first');
+    dl.querySelector('.ag.overdue .btn.tick').click();
+    ok(!!w.state.quests.find(function (q) { return q.id === essay.id; }).doneOn, 'each row clears its quest with its tick');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nAdding your own reward: sizes, not a blank price');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Shop', '🧙')); w.RPG.unlockAll(w.state);
+    w.openForms['s-market'] = true; w.rewardTier = null; w.rewardIconPick = '';
+    w.persist(); w.go('market');
+    var chips = [].map.call(d.querySelectorAll('.tierchips button'), function (b) { return b.textContent; });
+    ok(chips.length === 3 && chips[0].indexOf('Small') >= 0 && chips[0].indexOf('45') >= 0 && chips[2].indexOf('430') >= 0, 'Small, Medium and Big, priced from the economy');
+    ok(d.querySelector('.tierchips button.on') === null, 'no size is picked for you');
+    ok(d.querySelector('#tierHint').textContent.indexOf('solid day') >= 0, 'and the line says what the prices come from');
+    ok(d.querySelector('.ricons button.on').textContent === 'None', 'the icon starts on None');
+    ok(d.querySelector('details.advprice #sPrice-market') !== null && d.querySelector('details.advprice #sLimit-market') !== null && !d.querySelector('details.advprice').open, 'the exact price and cap wait in a fold');
+    var n = w.state.shop.length;
+    d.querySelector('#sTitle-market').value = 'Concert ticket'; w.addShop('market');
+    ok(w.state.shop.length === n && d.querySelector('#tierHint').textContent.indexOf('Pick a size') >= 0, 'Add with no size asks for one and adds nothing');
+    w.pickTier('big');
+    ok(d.querySelector('.tierchips button[data-tier="big"]').getAttribute('aria-checked') === 'true' && d.querySelector('#tierHint').textContent.indexOf('four days') >= 0 && d.querySelector('#sTitle-market').value === 'Concert ticket', 'a size picks in place, says what it means, and keeps the typed name');
+    w.addShop('market');
+    var it = w.state.shop[w.state.shop.length - 1];
+    ok(it.title === 'Concert ticket' && it.price === 430 && it.limit === 1 && it.icon === '', 'Big: its price, once a day, no icon');
+    var card = [].filter.call(d.querySelectorAll('#shop-market .scard'), function (c) { return c.textContent.indexOf('Concert ticket') >= 0; })[0];
+    ok(card.classList.contains('noart') && card.querySelector('.sicon') === null, 'a reward with no icon shows no picture');
+    w.openForms['s-market'] = true; w.render();
+    d.querySelector('#sTitle-market').value = 'Board game'; w.pickRewardIcon('⭐'); d.querySelector('#sPrice-market').value = '75'; d.querySelector('#sLimit-market').value = '2';
+    w.addShop('market');
+    it = w.state.shop[w.state.shop.length - 1];
+    ok(it.price === 75 && it.limit === 2 && it.icon === '⭐', 'an exact price and cap win, with the chosen icon, no size needed');
+    card = [].filter.call(d.querySelectorAll('#shop-market .scard'), function (c) { return c.textContent.indexOf('Board game') >= 0; })[0];
+    ok(card.querySelector('.sicon').textContent === '⭐', 'and the card shows that icon');
+    // curated rewards keep their picture, older custom ones lose the guess
+    w.A.addShopItem(w.state, { title: 'Gaming: 1 hour', price: 60, tab: 'market' });   // a starter-pack reward
+    w.state.shop.push({ id: 'oldcustom', title: 'Pizza night', price: 60, tab: 'market', hp: 0, dmg: 0, special: null });
+    w.render();
+    var gaming = [].filter.call(d.querySelectorAll('#shop-market .scard'), function (c) { return c.textContent.indexOf('Gaming: 1 hour') >= 0; })[0];
+    var old = [].filter.call(d.querySelectorAll('#shop-market .scard'), function (c) { return c.textContent.indexOf('Pizza night') >= 0; })[0];
+    ok(gaming && gaming.querySelector('.sicon') !== null, 'a starter-pack reward keeps its hand-picked picture');
+    ok(old && old.querySelector('.sicon') === null, 'an older custom reward no longer gets a guessed one');
+    // with enough history, the sizes follow the player
+    w.state.log = [];
+    for (var i = 1; i <= 5; i++) { var x = new Date(); x.setDate(x.getDate() - i); w.state.log.push({ day: w.RPG.todayKey(x), icon: '⚔️', text: 'x', xp: 10, coins: 200 }); }
+    w.rewardTier = null; w.openForms['s-market'] = true; w.render();
+    ok(d.querySelector('#tierHint').textContent.indexOf('your typical day, about 200') >= 0 && d.querySelector('.tierchips button[data-tier="medium"]').textContent.indexOf('200') >= 0, 'the sizes follow the player\'s own typical day');
+    w.state = keep; w.persist(); w.render();
+  })();
+  ok(w.__nativeDialogs.length === 0, 'no browser confirm, prompt or alert opened anywhere in the run' + (w.__nativeDialogs.length ? ' -> ' + w.__nativeDialogs.join(' | ') : ''));
 
   console.log('\nRuntime errors during session: ' + errors.length);
   ok(errors.length === 0, 'zero JS errors through entire flow' + (errors.length ? ' -> ' + errors.join(' | ') : ''));
