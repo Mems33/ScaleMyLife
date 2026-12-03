@@ -34,7 +34,38 @@
   var BOSS_XP = 500, BOSS_COINS = 250;   // boss is due by the Sunday closing its week (bossSunday)
   var BREAK_HP = 3;               // completing a pomodoro break heals a little
   var FOCUS_MIN_PAY = 5;          // sessions under 5 worked minutes pay nothing
+  /* ---------- treat sizes for a reward the player adds ----------
+     The Add your own reward form offers sizes instead of a blank price box,
+     and each size is priced from what a day of real effort pays, so "work
+     first, then spend what you earned" holds. SOLID_DAY_COINS is the balance
+     target above, worked out from the constants: 2 normal dailies, 3 habits,
+     two 50-minute focus blocks and the journal (about 107). Once the player
+     has TREAT_MIN_DAYS days with earnings in the last TREAT_LOOKBACK days
+     (today left out: it is not over), their own median day replaces it, kept
+     between half and three times the solid day so one boss or jackpot day
+     cannot swing every price. A size is a share of that day: small 0.4 (a
+     couple of tasks), medium 1 (a full day), big 4 (four days), with a
+     daily cap. Change a share and every new reward of that size moves with
+     it; rewards already on the shelf keep their price. */
+  var SOLID_DAY_COINS = 2 * DIFF.normal.coins + 3 * HABIT_COINS + 2 * Math.round(50 * FOCUS_COIN_PER_MIN) + JOURNAL_COINS;
+  var TREAT_LOOKBACK = 14, TREAT_MIN_DAYS = 3;
+  var TREAT_TIERS = [
+    { id: 'small',  label: 'Small treat',  share: 0.4, limit: 0, effort: 'a couple of tasks' },
+    { id: 'medium', label: 'Medium treat', share: 1,   limit: 1, effort: 'a full day of effort' },
+    { id: 'big',    label: 'Big treat',    share: 4,   limit: 1, effort: 'four days of effort' }
+  ];
+  /* the icons a player may give a reward they add (none by default). Kept
+     generic on purpose: a picture guessed from the title was often wrong. */
+  var REWARD_ICONS = ['🎁', '⭐', '✨', '🎉', '❤️', '💎', '👑', '🏆'];
   var FOCUS_MAX_PAY_MIN = 240;    // cap payout at 4h per session
+  /* Overtime: a work phase ended and its break waited, unstarted, while you
+     may well have kept working. Once the break has waited FOCUS_MIN_PAY
+     minutes the Focus screen asks "Still working?" (actions.focusOvertime).
+     At most FOCUS_OVERTIME_MAX_MIN of the wait can count, however long it
+     was, and past FOCUS_OVERTIME_STALE_MIN it stops asking: a tab left open
+     overnight is not overtime. Raise MAX and an honest late return pays
+     more, but so does a forgotten tab. */
+  var FOCUS_OVERTIME_MAX_MIN = 60, FOCUS_OVERTIME_STALE_MIN = 180;
   /* The gold mine (see mine() below): every 300 focus minutes, 5 hours, digs
      one gold ingot out of the vein, and every 10 ingots fill a chest. 300
      matches the "Deep Diver" achievement (5h of focus). Lower it and ingots
@@ -775,7 +806,7 @@
          onboarding wizard switches it on for a brand-new hero. `got` maps a
          stage id to the day it opened. */
       stage: { on: false, got: {} },
-      settings: { sound: true, theme: 'dungeon', music: 'lofi', musicUrl: '', escalate: true, restDays: [], intensity: 'classic', focusGoal: FOCUS_GOAL_DEFAULT, mineSounds: false },
+      settings: { sound: true, theme: 'dungeon', music: 'lofi', musicUrl: '', escalate: true, restDays: [], intensity: 'classic', focusGoal: FOCUS_GOAL_DEFAULT, mineSounds: false, detailedStats: false },
       lastSeenDay: todayKey()
     };
   }
@@ -852,7 +883,9 @@
   function pathById(id) { for (var i = 0; i < PATHS.length; i++) if (PATHS[i].id === id) return PATHS[i]; return null; }
 
   var SKILL_ICONS = { Mind: '🧠', Body: '💪', Work: '💼', Social: '🤝', Money: '💎',
-    Study: '📚', Craft: '🛠️', Nutrition: '🥗', Build: '🏗️', Network: '🌐', Audience: '📣', Code: '💻' };
+    Study: '📚', Craft: '🛠️', Nutrition: '🥗', Build: '🚀', Network: '🌐', Audience: '📣', Code: '💻' };
+  /* Build is the founder's area: 🚀, because 🏗️ drew the same hammer as Craft
+     (🛠️), and student + founder or founder + creative showed it twice */
 
   /* build a starting board from one path id or an array of them (you can be a
      student AND an athlete AND a founder - the board merges all of it) */
@@ -1176,6 +1209,29 @@
      out (there is no name left to show). Returns
      {goals:{id:{week,month}}, folders:{id:{week,month}}, list:[{kind,id,name,week,month}]},
      the list sorted by this month's time, most first. */
+  /* ---------- treat sizes (see TREAT_TIERS at the top) ---------- */
+  /* coins earned on each of the last TREAT_LOOKBACK days before today that
+     earned any (a purchase logs negative coins and is not earning) */
+  function earnedDays(state, now) {
+    now = now || new Date();
+    var keys = {}, out = [];
+    for (var i = 1; i <= TREAT_LOOKBACK; i++) { var d = new Date(now); d.setDate(d.getDate() - i); keys[todayKey(d)] = 0; }
+    (state.log || []).forEach(function (e) { if (e && e.day in keys && e.coins > 0) keys[e.day] += e.coins; });
+    Object.keys(keys).forEach(function (k) { if (keys[k] > 0) out.push(keys[k]); });
+    return out;
+  }
+  function median(a) { var s = a.slice().sort(function (x, y) { return x - y; }), m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+  /* a price people can read: steps of 5 under 100, 10 under 500, 25 above */
+  function nicePrice(n) { var step = n < 100 ? 5 : n < 500 ? 10 : 25; return Math.max(step, Math.round(n / step) * step); }
+  /* { anchor: coins in a typical day, source: 'you' | 'game', days: how many
+       days it read, tiers: [{ id, label, price, limit, effort }] } */
+  function treatTiers(state, now) {
+    var days = earnedDays(state, now), own = days.length >= TREAT_MIN_DAYS;
+    var anchor = own ? clamp(median(days), SOLID_DAY_COINS * 0.5, SOLID_DAY_COINS * 3) : SOLID_DAY_COINS;
+    return { anchor: Math.round(anchor), source: own ? 'you' : 'game', days: days.length,
+      tiers: TREAT_TIERS.map(function (t) { return { id: t.id, label: t.label, price: nicePrice(anchor * t.share), limit: t.limit, effort: t.effort }; }) };
+  }
+
   /* ---------- the daily focus goal ---------- */
   /* minutes of focus collected on one day (from the log's focus lines) */
   function focusMinOn(state, day) {
@@ -1210,6 +1266,38 @@
     c.focusGoalDay = today;
     c.focusGoalBest = Math.max(c.focusGoalBest || 0, c.focusGoalStreak);
     return c.focusGoalStreak;
+  }
+  /* Pays `paid` minutes of focus from session f: XP and coins, the minutes
+     on its main quest, quest and folder, one log line ("<what>: N min -
+     label") and the daily focus goal. Stop & collect and Collect overtime
+     both pay through here, so overtime counts everywhere focus counts (the
+     day, the week, Focus by project, the mine). Change the log line's shape
+     and focusByProject / focusMinOn, which read e.min, must still find it. */
+  function payFocus(state, f, paid, now, what) {
+    var label = f.label, skillId = f.skillId;
+    state.counters.focusMin += paid;
+    var res = grant(state, { xp: Math.round(paid * FOCUS_XP_PER_MIN), coins: Math.round(paid * FOCUS_COIN_PER_MIN) }, skillId);
+    /* The session's project: the main quest it was for (a step counts for
+       its main quest), else the folder it was for. Each log line records
+       it, which is what focusByProject adds up per week and per month. */
+    var lq = f.questId ? state.quests.find(function (x) { return x.id === f.questId; }) : null;
+    var goalId = f.goalId || (lq && lq.main) || null;
+    var g = goalId ? state.goals.find(function (x) { return x.id === goalId; }) : null;
+    /* deep work on a main quest (or one of its steps) banks invested time on it */
+    if (g && !g.doneOn) { g.focusMin = (g.focusMin || 0) + paid; res.goalTitle = g.title; }
+    /* ...and the same for a linked quest */
+    if (lq) { lq.focusMin = (lq.focusMin || 0) + paid; res.questTitle = lq.title; }
+    var extra = { xp: res.xp, coins: res.coins, min: paid, sk: skillId, label: label };
+    if (g) extra.goal = g.id;
+    if (lq) extra.quest = lq.id;
+    var folder = f.folderId || (g && g.folder) || (lq && lq.folder) || null;
+    if (folder) extra.folder = folder;
+    addLog(state, '⏳', what + ': ' + paid + ' min' + (label ? ' - ' + label : ''), extra);
+    res.minutes = paid;
+    /* did these minutes reach today's focus goal? (the UI celebrates it) */
+    var streakNow = markFocusGoal(state, now);
+    if (streakNow) res.dayGoal = { streak: streakNow, goal: state.settings.focusGoal };
+    return res;
   }
 
   /* The gold mine: what lifetime focus has dug up so far. Nothing is stored:
@@ -1290,7 +1378,7 @@
   function metricsByDay(state, span) {
     span = span || 30;
     var out = {}, days = [];
-    for (var i = span - 1; i >= 0; i--) { var d = new Date(); d.setDate(d.getDate() - i); var k = todayKey(d); days.push(k); out[k] = { mood: 0, sleep: null, focus: 0, xp: 0, quests: 0, habits: 0, slips: 0 }; }
+    for (var i = span - 1; i >= 0; i--) { var d = new Date(); d.setDate(d.getDate() - i); var k = todayKey(d); days.push(k); out[k] = { mood: 0, sleep: null, focus: 0, xp: 0, earned: 0, spent: 0, quests: 0, habits: 0, slips: 0 }; }
     days.forEach(function (k) {
       var j = state.journal[k]; if (j) out[k].mood = moodScore(j.mood);
       var s = state.sleep[k]; if (s) out[k].sleep = s.hours;
@@ -1299,6 +1387,9 @@
       if (!out[e.day]) return;
       out[e.day].focus += e.min || 0;
       out[e.day].xp += e.xp || 0;
+      /* coins in and out, the same rule as weekStats (a purchase logs negative coins) */
+      if (e.coins > 0) out[e.day].earned += e.coins;
+      if (e.coins < 0) out[e.day].spent += -e.coins;
       if (e.icon === '⚔️') out[e.day].quests++;
       if (e.icon === '🌱') out[e.day].habits++;
       if (e.icon === '👾') out[e.day].slips++;
@@ -1953,7 +2044,7 @@
       while (f && !f.pausedAt && !f.awaitingBreak && now >= f.phaseEnd && guard++ < 500) {
         if (f.phase === 'work') {
           f.workedMs += f.work * 60000;
-          if (f.brk > 0) { f.awaitingBreak = true; last = 'breakReady'; } // stop; wait for the user
+          if (f.brk > 0) { f.awaitingBreak = true; delete f.otNo; last = 'breakReady'; } // stop; wait for the user (a fresh overtime question)
           else { f.cycles++; f.phaseEnd += f.work * 60000; last = 'work'; }
         } else {
           f.phase = 'work'; f.cycles++; f.phaseEnd += f.work * 60000; last = 'work';
@@ -2008,36 +2099,65 @@
       now = now || Date.now();
       var minutes = Math.floor(actions.focusWorkedMs(state, now) / 60000);
       var paid = Math.min(FOCUS_MAX_PAY_MIN, minutes);
-      var label = f.label;
-      var skillId = f.skillId;
       state.activeFocus = null;
       if (paid < FOCUS_MIN_PAY) {
         addLog(state, '🏳️', 'Focus session stopped at ' + minutes + ' min (under ' + FOCUS_MIN_PAY + ' - no reward)');
         return { minutes: minutes, tooShort: true };
       }
-      state.counters.focusMin += paid;
-      var res = grant(state, { xp: Math.round(paid * FOCUS_XP_PER_MIN), coins: Math.round(paid * FOCUS_COIN_PER_MIN) }, skillId);
-      /* The session's project: the main quest it was for (a step counts for
-         its main quest), else the folder it was for. Each log line records
-         it, which is what focusByProject adds up per week and per month. */
-      var lq = f.questId ? state.quests.find(function (x) { return x.id === f.questId; }) : null;
-      var goalId = f.goalId || (lq && lq.main) || null;
-      var g = goalId ? state.goals.find(function (x) { return x.id === goalId; }) : null;
-      /* deep work on a main quest (or one of its steps) banks invested time on it */
-      if (g && !g.doneOn) { g.focusMin = (g.focusMin || 0) + paid; res.goalTitle = g.title; }
-      /* ...and the same for a linked quest */
-      if (lq) { lq.focusMin = (lq.focusMin || 0) + paid; res.questTitle = lq.title; }
-      var extra = { xp: res.xp, coins: res.coins, min: paid, sk: skillId, label: label };
-      if (g) extra.goal = g.id;
-      if (lq) extra.quest = lq.id;
-      var folder = f.folderId || (g && g.folder) || (lq && lq.folder) || null;
-      if (folder) extra.folder = folder;
-      addLog(state, '⏳', 'Focus session: ' + paid + ' min' + (label ? ' - ' + label : ''), extra);
-      res.minutes = paid;
-      /* did these minutes reach today's focus goal? (the UI celebrates it) */
-      var streakNow = markFocusGoal(state, now);
-      if (streakNow) res.dayGoal = { streak: streakNow, goal: state.settings.focusGoal };
+      return payFocus(state, f, paid, now, 'Focus session');
+    },
+
+    /* ----- overtime (see FOCUS_OVERTIME_MAX_MIN at the top) -----
+       While a finished work phase waits for its break, phaseEnd stays at the
+       moment the work phase ended, so the wait is now - phaseEnd. Returns
+       { min: minutes waited, counted: the part that can count (capped),
+         ask: the Focus screen should ask "Still working?",
+         stale: waited too long to ask } or null when no break waits. */
+    focusOvertime: function (state, now) {
+      var f = state.activeFocus;
+      if (!f || !f.awaitingBreak) return null;
+      var min = Math.max(0, Math.floor(((now || Date.now()) - f.phaseEnd) / 60000));
+      var stale = min > FOCUS_OVERTIME_STALE_MIN;
+      return { min: min, counted: Math.min(min, FOCUS_OVERTIME_MAX_MIN), stale: stale,
+        ask: !stale && !f.otNo && min >= FOCUS_MIN_PAY };
+    },
+
+    /* "Collect overtime": the counted wait is paid now, as its own log line
+       for the same task, then the break starts as Start break would. */
+    collectOvertime: function (state, now) {
+      now = now || Date.now();
+      var ot = actions.focusOvertime(state, now);
+      if (!ot || !ot.ask) return null;
+      var res = payFocus(state, state.activeFocus, ot.counted, now, 'Focus overtime');
+      actions.startBreak(state, now);
       return res;
+    },
+
+    /* "Keep working": the wait becomes work, as if the break had been skipped
+       the moment it was offered. The next work phase is placed to begin then
+       (or FOCUS_OVERTIME_MAX_MIN ago at most), whole work phases inside the
+       wait are banked with no break between them, and the timer carries on
+       in the phase still running. It is paid with the rest of the session
+       at Stop & collect. Returns { minutes: the minutes that counted }. */
+    keepWorkingOvertime: function (state, now) {
+      now = now || Date.now();
+      var ot = actions.focusOvertime(state, now);
+      if (!ot || !ot.ask) return null;
+      var f = state.activeFocus, workMs = f.work * 60000;
+      var from = Math.max(f.phaseEnd, now - FOCUS_OVERTIME_MAX_MIN * 60000);
+      f.awaitingBreak = false; delete f.otNo;
+      f.cycles++; f.phaseEnd = from + workMs;
+      while (now >= f.phaseEnd) { f.workedMs += workMs; f.cycles++; f.phaseEnd += workMs; }
+      return { minutes: ot.counted };
+    },
+
+    /* "I wasn't working": stop asking until the next break comes round
+       (tickFocus clears otNo when it offers a break) */
+    declineOvertime: function (state) {
+      var f = state.activeFocus;
+      if (!f || !f.awaitingBreak) return null;
+      f.otNo = true;
+      return { declined: true };
     },
 
     /* Switch what a running session is for, without stopping the timer. The
@@ -2217,6 +2337,9 @@
         surge: special ? 0 : (typeof o.surge === 'number' ? Math.max(0, o.surge) : SURGE_DEFAULT[tab]),
         limit: special ? 0 : (typeof o.limit === 'number' ? Math.max(0, Math.round(o.limit)) : LIMIT_DEFAULT[tab]),
         dayBuys: 0, dayBuysOn: null };
+      /* a reward the player added: the icon they picked, or '' for none.
+         Curated rewards carry no icon field and draw one from their title. */
+      if (typeof o.icon === 'string') it.icon = REWARD_ICONS.indexOf(o.icon) >= 0 ? o.icon : '';
       state.shop.push(it);
       return it;
     },
@@ -2627,6 +2750,8 @@
     var f = s.activeFocus;
     if (f && (!isObj(f) || ['work', 'brk', 'cycles', 'workedMs', 'phaseEnd'].some(function (k) { return badNum(f, k); }) ||
         (f.pausedAt != null && !isNum(f.pausedAt)))) s.activeFocus = null;
+    /* "I wasn't working" (declineOvertime) is a plain true or nothing */
+    if (s.activeFocus && 'otNo' in s.activeFocus && s.activeFocus.otNo !== true) delete s.activeFocus.otNo;
   }
 
   function migrate(s) {
@@ -2680,6 +2805,8 @@
     s.settings.focusGoal = Math.round(s.settings.focusGoal);
     /* the pickaxe sounds on the running timer (app.js "mine sounds"): off unless turned on */
     if (typeof s.settings.mineSounds !== 'boolean') s.settings.mineSounds = false;
+    /* Detailed stats on Progress: off unless switched on in Settings */
+    if (typeof s.settings.detailedStats !== 'boolean') s.settings.detailedStats = false;
     if (['calm', 'classic', 'hardcore'].indexOf(s.settings.intensity) < 0) s.settings.intensity = s.settings.hardcore ? 'hardcore' : 'classic';
     if (!Array.isArray(s.settings.restDays)) s.settings.restDays = [];
     if (typeof s.settings.reminderHour !== 'number' || s.settings.reminderHour < 0 || s.settings.reminderHour > 23) s.settings.reminderHour = 18;
@@ -2699,8 +2826,13 @@
       if (typeof it.limit !== 'number') it.limit = it.special ? 0 : (LIMIT_DEFAULT[it.tab] != null ? LIMIT_DEFAULT[it.tab] : 0);
       if (typeof it.dayBuys !== 'number') it.dayBuys = 0;
       if (!('dayBuysOn' in it)) it.dayBuysOn = null;
+      if ('icon' in it && it.icon !== '' && REWARD_ICONS.indexOf(it.icon) < 0) it.icon = '';
     });
-    var iconFix = { '⚒️': '🔨', '🗣️': '🤝', '💰': '💎' };
+    /* old life-area icons, swapped on load. 🏗️ was Build's, the same hammer as
+       Craft's 🛠️: it is 🚀 now. 🗣️ is no longer swapped: it has its own
+       drawing and the picker offers it, and turning it into Social's 🤝 on
+       every load made two identical areas. */
+    var iconFix = { '⚒️': '🔨', '💰': '💎', '🏗️': '🚀', '🏗': '🚀' };
     (s.skills || []).forEach(function (k) { if (iconFix[k.icon]) k.icon = iconFix[k.icon]; });
     s.log = (s.log || []).map(function (e) { if (typeof e.min !== 'number') e.min = 0; return e; });
     fixFields(s);   // numbers and dates app.js prints raw: see DAY for why
@@ -2816,6 +2948,8 @@
     grant: grant, damage: damage, ascend: ascend, rise: rise, usePotion: usePotion, addLog: addLog,
     checkAchievements: checkAchievements, bestTitle: bestTitle, TITLE_RANK: TITLE_RANK, weekStats: weekStats, weeklyReview: weeklyReview,
     insights: insights, metricsByDay: metricsByDay, questActiveOn: questActiveOn, focusByDay: focusByDay, focusByProject: focusByProject, mine: mine, MINE_MIN_PER_INGOT: MINE_MIN_PER_INGOT, MINE_PICKS: MINE_PICKS, focusGoal: focusGoal, focusMinOn: focusMinOn, FOCUS_GOALS: FOCUS_GOALS, FOCUS_GOAL_DEFAULT: FOCUS_GOAL_DEFAULT,
+    FOCUS_OVERTIME_MAX_MIN: FOCUS_OVERTIME_MAX_MIN, FOCUS_OVERTIME_STALE_MIN: FOCUS_OVERTIME_STALE_MIN,
+    treatTiers: treatTiers, SOLID_DAY_COINS: SOLID_DAY_COINS, REWARD_ICONS: REWARD_ICONS,
     heatmap: heatmap, bossTrophies: bossTrophies, briefing: briefing,
     actions: actions, save: save, load: load
   };
