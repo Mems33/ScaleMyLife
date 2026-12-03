@@ -1741,7 +1741,10 @@ console.log('\nMine sounds setting');
 
 console.log('\nThe daily focus goal and its streak');
 (function () {
-  var s = RPG.migrate(RPG.newState('Goal', '🧙')), t = Date.now();
+  /* 10:00 today, not "now": a session stopped 65 minutes after a late-evening
+     start would land tomorrow, and the test failed after 22:55 */
+  var t10 = new Date(); t10.setHours(10, 0, 0, 0);
+  var s = RPG.migrate(RPG.newState('Goal', '🧙')), t = t10.getTime();
   var g0 = RPG.focusGoal(s);
   ok(g0.on && g0.goal === 60 && g0.today === 0 && g0.streak === 0, 'a new hero aims for an hour a day');
   ok(RPG.focusGoal(s, 25).today === 25 && !RPG.focusGoal(s, 25).met && RPG.focusGoal(s, 70).met && RPG.focusGoal(s, 70).streak === 1, 'a running session counts towards today, and shows the streak it would start');
@@ -1790,6 +1793,127 @@ console.log('\nSwitch task mid-session');
   ok(A.switchFocus(RPG.migrate(RPG.newState('N', '🧙')), {}) === null, 'no session, nothing to switch');
   var back = RPG.migrate(JSON.parse(JSON.stringify(s2)));
   ok(back.activeFocus && back.activeFocus.label === 'b', 'a switched session survives a reload');
+})();
+
+console.log('\nOvertime: the break waited while you kept working');
+(function () {
+  var M = 60000, t = Date.now(), end = t + 25 * M;   // the work phase ends at `end`
+  function waiting(name, o) {                          // a session whose break is waiting since `end`
+    var s = RPG.migrate(RPG.newState(name, '🧙'));
+    o = o || {}; o.work = 25; o.brk = 5; o.now = t;
+    A.startFocus(s, o); A.tickFocus(s, end + 1000);
+    return s;
+  }
+  var s = RPG.migrate(RPG.newState('Ot', '🧙')), g = A.addGoal(s, { title: 'Thesis' });
+  A.startFocus(s, { work: 25, brk: 5, now: t, goalId: g.id, label: 'chapter 2' });
+  A.tickFocus(s, end + 1000);
+  var o4 = A.focusOvertime(s, end + 4 * M);
+  ok(o4.min === 4 && o4.ask === false, 'under 5 minutes of waiting, no question');
+  var o = A.focusOvertime(s, end + 23 * M);
+  ok(o.ask && o.min === 23 && o.counted === 23, 'after 23 minutes the question comes, and all 23 can count');
+  var o2 = A.focusOvertime(s, end + 100 * M);
+  ok(o2.ask && o2.min === 100 && o2.counted === RPG.FOCUS_OVERTIME_MAX_MIN && RPG.FOCUS_OVERTIME_MAX_MIN === 60, 'a 100-minute wait counts 60 minutes at most');
+  var o3 = A.focusOvertime(s, end + (RPG.FOCUS_OVERTIME_STALE_MIN + 1) * M);
+  ok(!o3.ask && o3.stale, 'past 3 hours it stops asking: a tab left open overnight is not overtime');
+  ok(A.collectOvertime(s, end + 4 * M) === null && A.keepWorkingOvertime(s, end + 4 * M) === null && s.activeFocus.awaitingBreak, 'nothing to collect or keep before the question');
+  ok(A.collectOvertime(s, end + 200 * M) === null && s.activeFocus.awaitingBreak, 'nor once it is stale');
+
+  // Collect overtime: paid now, then the break
+  var fm = s.counters.focusMin;
+  var r = A.collectOvertime(s, end + 23 * M);
+  ok(r && r.minutes === 23 && r.coins === Math.round(23 * 0.6) && r.xp > 0, 'Collect pays the 23 minutes now');
+  ok(s.counters.focusMin === fm + 23 && g.focusMin === 23 && s.log[0].min === 23 && s.log[0].goal === g.id &&
+     s.log[0].text.indexOf('overtime') >= 0 && s.log[0].text.indexOf('chapter 2') >= 0, 'as its own log line, on the same main quest and task');
+  ok(s.activeFocus.phase === 'break' && !s.activeFocus.awaitingBreak && s.activeFocus.phaseEnd === end + 28 * M, 'then the 5-minute break starts');
+  ok(s.activeFocus.workedMs === 25 * M, 'the session keeps only its own 25 minutes, so nothing is paid twice');
+  ok(A.stopFocus(s, end + 24 * M).minutes === 25 && g.focusMin === 48, 'Stop & collect later pays those 25');
+
+  // Keep working: the wait joins the session, as if the break had been skipped
+  var k = waiting('Kw', { label: 'k' }), logBefore = k.log.length;
+  var kw = A.keepWorkingOvertime(k, end + 23 * M);
+  ok(kw && kw.minutes === 23 && k.activeFocus.phase === 'work' && !k.activeFocus.awaitingBreak, 'Keep working: back in a work phase');
+  ok(Math.floor(A.focusWorkedMs(k, end + 23 * M) / M) === 48 && k.log.length === logBefore, 'the 23 minutes count (25 + 23 worked), paid later with the session');
+  ok(k.activeFocus.phaseEnd === end + 25 * M && k.activeFocus.cycles === 1, 'as if the break was skipped when it came: this phase ends 2 minutes from now');
+  var ke = A.tickFocus(k, end + 25 * M + 1000);
+  ok(ke && ke.event === 'breakReady' && A.focusOvertime(k, end + 26 * M).ask === false, 'the next break comes round as usual');
+  ok(A.stopFocus(k, end + 26 * M).minutes === 50, 'Stop & collect pays the session with the overtime in it');
+
+  // a wait over the cap: whole phases inside it are banked, no break between them
+  var c = waiting('Kc'), now2 = end + 100 * M;
+  A.keepWorkingOvertime(c, now2);
+  ok(Math.floor(A.focusWorkedMs(c, now2) / M) === 25 + 60, 'a 100-minute wait adds 60 minutes at most');
+  ok(c.activeFocus.phaseEnd === now2 + 15 * M && c.activeFocus.cycles === 3 && !c.activeFocus.awaitingBreak, 'two whole phases banked, the third runs on with 15 minutes left');
+
+  // "I wasn't working"
+  var dc = waiting('Dc');
+  ok(A.declineOvertime(dc).declined && !A.focusOvertime(dc, end + 30 * M).ask, '"I wasn\'t working" stops the question');
+  ok(A.collectOvertime(dc, end + 30 * M) === null && A.keepWorkingOvertime(dc, end + 30 * M) === null, 'and nothing can be claimed after it');
+  var back = RPG.migrate(JSON.parse(JSON.stringify(dc)));
+  ok(back.activeFocus.otNo === true && back.activeFocus.awaitingBreak === true, 'the answer survives a reload');
+  A.startBreak(dc, end + 30 * M);
+  A.tickFocus(dc, end + 35 * M + 1000);      // the break ends, work again
+  A.tickFocus(dc, end + 60 * M + 1000);      // that work phase ends, the next break waits
+  ok(A.focusOvertime(dc, end + 70 * M).ask === true && !('otNo' in dc.activeFocus), 'the next break asks again');
+  var junk = JSON.parse(JSON.stringify(back)); junk.activeFocus.otNo = '<b>x</b>';
+  ok(!('otNo' in RPG.migrate(junk).activeFocus), 'a broken answer in a save is dropped');
+
+  // no waiting break, no overtime
+  var fr = RPG.migrate(RPG.newState('Fr', '🧙'));
+  A.startFocus(fr, { work: 25, brk: 0, now: t }); A.tickFocus(fr, end + 30 * M);
+  ok(A.focusOvertime(fr, end + 30 * M) === null, 'a run without breaks never waits, so never asks');
+  ok(A.focusOvertime(RPG.migrate(RPG.newState('N', '🧙'))) === null && A.declineOvertime(RPG.migrate(RPG.newState('N', '🧙'))) === null, 'no session, no question');
+})();
+
+console.log('\nDetailed stats: coins per day, and the setting');
+(function () {
+  var s = RPG.migrate(RPG.newState('Ds', '🧙')), today = RPG.todayKey();
+  ok(s.settings.detailedStats === false, 'a new hero starts with detailed stats off');
+  s.log.push({ day: today, icon: '⚔️', text: 'a', xp: 20, coins: 10 }, { day: today, icon: '🛒', text: 'b', coins: -35 }, { day: today, icon: '⚔️', text: 'c', xp: 10, coins: 5 });
+  var m = RPG.metricsByDay(s, 14);
+  ok(m.days.length === 14 && m.per[today].earned === 15 && m.per[today].spent === 35 && m.per[today].quests === 2 && m.per[today].xp === 30, 'each day counts coins earned and spent, quests and XP');
+  var bad = JSON.parse(JSON.stringify(s)); bad.settings.detailedStats = 'yes';
+  ok(RPG.migrate(bad).settings.detailedStats === false, 'a broken setting in a save goes back to off');
+  var on = JSON.parse(JSON.stringify(s)); on.settings.detailedStats = true;
+  ok(RPG.migrate(on).settings.detailedStats === true, 'and on stays on');
+})();
+
+console.log('\nOld life-area icons on load');
+(function () {
+  var s = RPG.newState('Old', '🧙');
+  s.skills.push({ id: 'skb', name: 'Build', icon: '🏗️', xp: 0, level: 1 }, { id: 'skl', name: 'Languages', icon: '🗣️', xp: 0, level: 1 });
+  var m = RPG.migrate(JSON.parse(JSON.stringify(s)));
+  ok(m.skills.find(function (k) { return k.id === 'skb'; }).icon === '🚀', 'an old Build area moves from the hammer to the rocket');
+  ok(m.skills.find(function (k) { return k.id === 'skl'; }).icon === '🗣️', 'a 🗣️ area stays itself instead of turning into Social');
+  ok(RPG.seedPreset(RPG.newState('N', '🧙'), ['founder']).skills.some(function (k) { return k.name === 'Build' && k.icon === '🚀'; }), 'a new founder gets the rocket');
+})();
+
+console.log('\nTreat sizes follow real earnings');
+(function () {
+  function withDays(amounts) {
+    var s = RPG.newState('Tr', '🧙');
+    amounts.forEach(function (c, i) { var d = new Date(); d.setDate(d.getDate() - 1 - i); s.log.push({ day: RPG.todayKey(d), icon: '⚔️', text: 'x', xp: 10, coins: c }); });
+    return s;
+  }
+  var base = RPG.treatTiers(RPG.newState('B', '🧙'));
+  ok(RPG.SOLID_DAY_COINS === 107, 'a solid day pays 107 coins under the economy constants');
+  ok(base.source === 'game' && base.tiers.map(function (x) { return x.price; }).join('/') === '45/110/430', 'a new hero gets sizes from the solid day: 45, 110, 430');
+  ok(base.tiers[0].limit === 0 && base.tiers[1].limit === 1 && base.tiers[2].limit === 1, 'medium and big are once a day');
+  ok(RPG.treatTiers(withDays([200, 200])).source === 'game', 'two days of earnings are not enough to price from');
+  var mine = RPG.treatTiers(withDays([200, 190, 210, 200, 205]));
+  ok(mine.source === 'you' && mine.anchor === 200 && mine.tiers[2].price === 800, 'with enough days, the player\'s own typical day sets the price (big = 4 of their days)');
+  var spike = RPG.treatTiers(withDays([100, 100, 100, 900]));
+  ok(spike.anchor === 100, 'one jackpot day does not move the typical day (median)');
+  var low = RPG.treatTiers(withDays([10, 12, 8, 10]));
+  ok(low.anchor === Math.round(107 * 0.5) && low.tiers[2].price >= 200, 'a very low earner still finds a big treat costs real effort (floor at half a solid day)');
+  var high = RPG.treatTiers(withDays([2000, 2000, 2000]));
+  ok(high.anchor === 107 * 3, 'and a huge run is capped at three solid days');
+  var spend = withDays([100, 100, 100]); spend.log.push({ day: spend.log[0].day, icon: '🛒', text: 'buy', coins: -500 });
+  ok(RPG.treatTiers(spend).anchor === 100, 'spending is not earning');
+  var s = RPG.newState('Ic', '🧙');
+  ok(A.addShopItem(s, { title: 'Mine', price: 50, tab: 'market', icon: '⭐' }).icon === '⭐' && A.addShopItem(s, { title: 'Odd', price: 50, tab: 'market', icon: '<b>' }).icon === '', 'a reward keeps a listed icon and drops anything else');
+  ok(!('icon' in A.addShopItem(s, { title: 'Curated', price: 50, tab: 'market' })), 'a curated reward carries no icon field');
+  var bad = JSON.parse(JSON.stringify(s)); bad.shop[0].icon = '<img src=x>';
+  ok(RPG.migrate(bad).shop[0].icon === '', 'a broken icon in a save is cleared');
 })();
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
