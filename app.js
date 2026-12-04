@@ -1,5 +1,12 @@
 'use strict';
-var $ = function(s,el){ return (el||document).querySelector(s); };
+/* $('#id') goes through getElementById, which uses the browser's id index.
+   Same element as querySelector('#id'), but querySelector walks the page,
+   and the hidden pixel-art sprite sheet alone is ~12,000 elements. Anything
+   that is not a plain id (classes, descendants, a scoped el) still uses
+   querySelector. What breaks if you change it: nothing visible, the UI tests
+   just get much slower again. */
+var ID_ONLY=/^#[A-Za-z0-9_-]+$/;
+var $ = function(s,el){ return (!el && ID_ONLY.test(s)) ? document.getElementById(s.slice(1)) : (el||document).querySelector(s); };
 var A = RPG.actions;
 var state = RPG.load(localStorage);
 /* bumped every time #overlay is (re)opened; a delayed reveal (chest rattle,
