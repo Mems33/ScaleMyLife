@@ -49,22 +49,11 @@
 <div id="overlay" role="status" aria-live="polite"></div>
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Dialog"></div>
 
-<script src="gradient.js"></script>
-<script src="cloud.js"></script>
-<script src="core.js"></script>
-<!-- fx.js is the motion layer (flying XP chips, combo pill, counters). It holds
-     no game logic and app.js guards every call, so the app runs without it. -->
-<script src="art.js"></script>
-<script src="fx.js"></script>
-<script src="app.js"></script>
-
-<!-- Vercel Web Analytics + Speed Insights (served by Vercel in production; no-op elsewhere) -->
-<script>window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments);};</script>
-<script defer src="/_vercel/insights/script.js"></script>
-<script>window.si=window.si||function(){(window.siq=window.siq||[]).push(arguments);};</script>
-<script defer src="/_vercel/speed-insights/script.js"></script>
-
 <!-- PostHog product analytics, INVITED TESTERS ONLY.
+     It sits BEFORE app.js on purpose: app.js sends events during startup
+     (first onboarding step, starting screen), and those would be lost if
+     window.posthog did not exist yet. Only a small stub runs here; the
+     library itself still loads async, so this does not slow the app down.
      A tester opens the app once with ?tester=1 and this device is flagged in
      localStorage; ?tester=0 unflags it. Nobody else ever loads PostHog, so the
      public privacy promise holds for them (privacy.html describes the tester case).
@@ -105,5 +94,20 @@
   document.head.appendChild(s);
 })();
 </script>
+<script src="gradient.js"></script>
+<script src="cloud.js"></script>
+<script src="core.js"></script>
+<!-- fx.js is the motion layer (flying XP chips, combo pill, counters). It holds
+     no game logic and app.js guards every call, so the app runs without it. -->
+<script src="art.js"></script>
+<script src="fx.js"></script>
+<script src="app.js"></script>
+
+<!-- Vercel Web Analytics + Speed Insights (served by Vercel in production; no-op elsewhere) -->
+<script>window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments);};</script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script>window.si=window.si||function(){(window.siq=window.siq||[]).push(arguments);};</script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+
 </body>
 </html>

@@ -633,7 +633,13 @@ function viewBackHead(title){
   return '<div class="vhead"><button class="btn ghost back" title="Back to Today" aria-label="Back to Today" onclick="go(\'today\')">'+svgIcon('chevron-left')+'</button>'+
     '<h2>'+esc(title)+'</h2></div>';
 }
-function go(t){ if(t!==tab) track('screen_viewed',{screen:t}); tab=t; pendingNote=null; pendingHours=null; pendingDays=[]; logOpen=false; navAnim=true; render(); }
+/* Tags every later PostHog event, survey answers included, with the screen
+   the tester is on, so feedback says where it was written without asking.
+   The value is a fixed tab id (today, quests, focus...), never typed text. */
+function trackScreen(t){
+  try{ if(window.posthog && typeof window.posthog.register==='function') window.posthog.register({screen:t}); }catch(e){}
+}
+function go(t){ if(t!==tab) track('screen_viewed',{screen:t}); trackScreen(t); tab=t; pendingNote=null; pendingHours=null; pendingDays=[]; logOpen=false; navAnim=true; render(); }
 /* Rewards is one scrolling page now (revamp 7), so shopTab no longer picks
    which grid renders - all three (market/hotel/black) are always on the
    page. It still names which section a link should land on: the "Rest"
@@ -6950,7 +6956,7 @@ function introPlay(returning, then){
     setTimeout(function(){ try{ startBtn.focus(); }catch(e){} },1100);
   }
 }
-function boot(){ drawArt(); applyTheme(); var rec=handleRecoveryHash(); if(state){ seenDay=state.lastSeenDay; navAnim=true; render(); checkFocus(); overtimeGo(); if(!rec) cloudBootPull(); mascotMoodSync(); mascotDailyGreet(); if(!rec) introPlay(true); } else { renderHUDShell(); if(!rec) introPlay(false, function(acct){ if(acct) openAuth('signin','wizard'); else onboarding(); }); } }
+function boot(){ drawArt(); applyTheme(); var rec=handleRecoveryHash(); trackScreen(state?tab:'onboarding'); if(state){ seenDay=state.lastSeenDay; navAnim=true; render(); checkFocus(); overtimeGo(); if(!rec) cloudBootPull(); mascotMoodSync(); mascotDailyGreet(); if(!rec) introPlay(true); } else { renderHUDShell(); if(!rec) introPlay(false, function(acct){ if(acct) openAuth('signin','wizard'); else onboarding(); }); } }
 /* No hero yet: the app behind the first-run screens is only a placeholder
    (a "?" avatar, "..."), so body.firstrun hides it (styles.css "onboarding
    stage"). render() takes the class off, and every path that makes or loads
