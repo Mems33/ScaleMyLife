@@ -2833,13 +2833,15 @@ body.firstrun #wrap{visibility:hidden}   /* the placeholder app before a hero ex
 }
 
 /* the icon a quest or habit row takes from its own words (subjIcon in app.js):
-   a small pixel drawing before the title, the size of the text */
-.item .title .qic{display:inline-flex;vertical-align:-2px;margin-right:7px}
-.item .title .qic .pxi svg,.item .title .qic svg.px{width:15px;height:15px}
-.item .title .qic svg.px{width:15px;height:15px;display:block}
-/* the same subject icon on a main quest's steps */
-.step .grow .qic{display:inline-flex;vertical-align:-2px;margin-right:6px}
-.step .grow .qic svg.px{width:14px;height:14px;display:block}
+   a small pixel drawing before the title, the size of the text. The base
+   rule covers every row that draws one (quests, habits, steps, the dated
+   rows in Deadlines and on Today); without it a drawing falls back to the
+   SVG's own size and fills the row, which is what the dated rows did. */
+.qic{display:inline-flex;vertical-align:-2px;margin-right:7px}
+.qic .pxi svg,.qic svg.px{width:15px;height:15px;display:block}
+/* a main quest's steps are a size smaller */
+.step .grow .qic{margin-right:6px}
+.step .grow .qic svg.px{width:14px;height:14px}
 /* the life-area picker: a one-colour icon (✍️, 🗣️) draws in the button's text
    colour, which was the browser's default black on the dark theme */
 #skEmojiGrid button{color:var(--text-1)}
