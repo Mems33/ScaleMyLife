@@ -3766,7 +3766,8 @@ setTimeout(async function () {
     var threw = false; try { w.track('quest_completed', { xp: 1 }); } catch (e) { threw = true; }
     ok(!threw, 'track() is a silent no-op when PostHog is not loaded (every non-tester)');
     var sent = [];
-    w.posthog = { capture: function (name, props) { sent.push({ name: name, props: props }); } };
+    var reg = {};
+    w.posthog = { capture: function (name, props) { sent.push({ name: name, props: props }); }, register: function (o) { for (var k in o) reg[k] = o[k]; } };
     var secret = 'Call mum about the secret ' + Date.now();
     w.go('quests');
     d.querySelector('#qTitle').value = secret; d.querySelector('#qDiff').value = 'hard';
@@ -3779,6 +3780,8 @@ setTimeout(async function () {
     var done = sent.filter(function (e) { return e.name === 'quest_completed'; })[0];
     ok(done && done.props.difficulty === 'hard' && done.props.xp > 0, 'quest_completed carries difficulty and XP');
     ok(JSON.stringify(sent).indexOf('secret') < 0, 'no event carries the quest title or any typed text');
+    w.go('focus');
+    ok(reg.screen === 'focus', 'the current screen is attached to every later event (survey answers included)');
     w.posthog = undefined;
   })();
 
