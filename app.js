@@ -508,17 +508,6 @@ function payTxt(xp,c){ return xp+'xp'+(sysOn('rewards')?'/'+c+'💰':''); }
    leads with its own icon, so the area does not add a second one) */
 function skillName(id, plain){ var s=state.skills.find(function(k){return k.id===id;}); return s? (plain?'':esc(s.icon)+' ')+esc(s.name) : null; }
 
-/* today at a glance: xp, coins earned and focus minutes logged since midnight */
-function todayGlance(){
-  var today=RPG.todayKey(), xp=0, coins=0, min=0;
-  state.log.forEach(function(e){ if(e.day!==today) return; xp+=e.xp||0; if(e.coins>0) coins+=e.coins; min+=e.min||0; });
-  if(!xp&&!coins&&!min) return '';
-  var bits=[];
-  if(xp) bits.push('<b style="color:var(--xp)">+'+xp+'xp</b>');
-  if(coins && sysOn('rewards')) bits.push('<b style="color:var(--gold)">+'+coins+'\ud83d\udcb0</b>');
-  if(min) bits.push('<b style="color:var(--blue)">'+fmtHm(min)+' \u23f3</b>');
-  return '<div class="nextrank glance" title="Earned today">today '+bits.join(' \u00b7 ')+'</div>';
-}
 /* The compact header: two slim rows on a phone, one line from 860px up.
    Row 1 is identity (avatar, name, rank, level, coins, streak), row 2 is the
    two bars. Anything that is not glanceable every single screen belongs in the
@@ -527,12 +516,33 @@ function todayGlance(){
    .avatar keeps its aria-label and openCharacter, .rank keeps role/tabindex,
    .bar.hp keeps role/tabindex and openDefeatInfo, #coinCounter is where
    flyCoins() lands, and hurtBar() flashes .bar.hp. */
+/* ---------- the avatar frame ----------
+   An equipped frame (RPG FRAMES in core.js: a colour and a paler glow) draws
+   as two layers around the avatar, both in styles.css under .avwrap:
+   - a soft blurred halo that turns once every 4 s and breathes in strength
+     on its own 2.2 s rhythm, so it reads alive rather than spinning;
+   - a crisp 2px ring over the avatar's border with a light running around it.
+   With reduced motion both stop and the frame is a still double ring.
+   The header is rebuilt on every render, which would restart the turn from
+   0 each time and make the ring jump: the negative delays (--avd, --avb)
+   start each new ring where the clock says the old one was.
+   `r` is the avatar's corner radius in px, so the ring follows its shape.
+   Unframed, the avatar is returned untouched. */
+function avFrame(h,r,avatarHtml){
+  var fr=h.frame?RPG.frameById(h.frame):null;
+  if(!fr) return avatarHtml;
+  var t=Date.now();
+  return '<div class="avwrap framed'+(h.downed?' downed':'')+'" style="--fc:'+fr.color+';--fg:'+fr.glow+';--avr:'+r+'px;--avd:-'+((t%4000)/1000)+'s;--avb:-'+((t%4400)/1000)+'s">'+
+    '<span class="avring" aria-hidden="true"></span>'+avatarHtml+'</div>';
+}
 function renderHUD(){
   var h=state.hero, need=RPG.xpForLevel(h.level), r=RPG.rankFor(h.level);
   var col=RANK_COLORS[r.code]||'var(--gold)';
   var maxHp=RPG.maxHpOf(state);
   var fr=h.frame?RPG.frameById(h.frame):null;
-  var avStyle=fr?('border-color:'+fr.color+';box-shadow:0 0 12px '+fr.glow+', inset 0 0 8px '+fr.glow):('border-color:'+col);
+  /* a frame draws as a ring around the avatar (avFrame); unframed, the
+     border takes the rank's colour as before */
+  var avStyle='border-color:'+(fr?fr.color:col);
   var asc=(h.ascension||0)>0?'<span class="season" title="Season '+h.ascension+' - you have ascended '+h.ascension+' time'+(h.ascension===1?'':'s')+'">✦ S'+h.ascension+'</span>':'';
   var cloudChip=cloudOn()
     ?(cloudSyncErr
@@ -544,7 +554,7 @@ function renderHUD(){
   var hpPct=Math.max(0,Math.min(100,h.hp/maxHp*100));
   $('#hud').innerHTML=
     '<div class="hdrow">'+
-      '<div class="avatar'+(fr?' framed':'')+(h.downed?' downed':'')+'" style="'+avStyle+'" role="button" tabindex="0" onclick="openCharacter()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openCharacter()}" title="Your hero: rank, title, HP and life areas" aria-label="Customize character">'+avHtml(h.avatar)+'</div>'+
+      avFrame(h,14,'<div class="avatar'+(fr?' framed':'')+(h.downed?' downed':'')+'" style="'+avStyle+'" role="button" tabindex="0" onclick="openCharacter()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openCharacter()}" title="Your hero: rank, title, HP and life areas" aria-label="Customize character">'+avHtml(h.avatar)+'</div>')+
       /* the hero banner (look A): the name alone on line 1 so it never gets
          cut, the earned title on line 2, level and rank on line 3. The coins
          and streak stay on the right. */
@@ -745,16 +755,19 @@ function usePreset(kind,i,tabId){
 }
 function dupe(list,title){ return list.some(function(x){return x.title===title;}); }
 
-/* "due Fri" reads; "due 2026-09-25" does not. Anything further out than a week
-   keeps the raw date, because a weekday name would be ambiguous by then. */
+/* "due Fri" reads; "due 2026-09-25" does not. Inside a week it is the
+   weekday; further out a weekday name would be ambiguous, so it is the month
+   and day ("due Dec 24"), with the year only when it is not this year. */
 function dueLabel(due,today){
   if(due<today) return 'late';
   if(due===today) return 'due today';
   var d=new Date(due+'T00:00:00'), now=new Date(today+'T00:00:00');
   var days=Math.round((d-now)/86400000);
+  if(isNaN(days)) return 'due '+due;
   if(days===1) return 'due tomorrow';
-  if(days<7 && !isNaN(d.getDay())) return 'due '+DOW[d.getDay()];
-  return 'due '+due;
+  if(days<7) return 'due '+DOW[d.getDay()];
+  var o={month:'short',day:'numeric'}; if(d.getFullYear()!==now.getFullYear()) o.year='numeric';
+  return 'due '+d.toLocaleDateString('en-US',o);
 }
 /* A quest row shows ONE meta sentence ("Hard, Work, every day") and at most one
    state chip. The old row stacked up to five coloured chips, which is five
@@ -777,7 +790,7 @@ function questRow(q){
      One context is enough: the main quest wins over the life area. */
   var stepOf=q.main?state.goals.find(function(g){return g.id===q.main;}):null;
   if(stepOf) bits.push('🏆 '+esc(stepOf.title));
-  else if(q.skillId&&skillName(q.skillId)) bits.push(skillName(q.skillId, !!questIcon(q.title)));
+  else if(q.skillId&&skillName(q.skillId)) bits.push(skillName(q.skillId, !ROW_ICONS || !!questIcon(q.title)));   // plain name: no icon repeated down the list
   /* on Today everything listed is due today, so the repeat rule is left out */
   if(q.recurring && tab!=='today'){
     bits.push(q.days&&q.days.length
@@ -834,8 +847,9 @@ function rowMenu(kind,id){
   } else if(kind==='g'){
     var g=state.goals.find(function(x){return x.id===id;}); if(!g) return;
     var p=A.goalProgress(state,g.id);
-    head='🏆 '+esc(g.title); info=p.done+' of '+p.total+' steps done · completing pays '+payTxt(300,150);
-    a('check','Complete it','doGoal(\''+id+'\')');
+    head='🏆 '+esc(g.title);
+    if(g.doneOn) info='Finished '+dayShort(g.doneOn)+(p.total?' · '+p.total+' step'+(p.total===1?'':'s'):'');
+    else { info=p.done+' of '+p.total+' steps done · completing pays '+payTxt(300,150); a('check','Complete it','doGoal(\''+id+'\')'); }
     a('folder',g.folder?'Move to another folder':'Move to a folder','folderPicker(\'g\',\''+id+'\')');
     a('pencil','Edit','editGoalModal(\''+id+'\')');
     a('trash-2','Delete','delGoal(\''+id+'\')','danger');
@@ -927,18 +941,102 @@ function goalCard(g){
   return '<div class="goal'+(flashIds[g.id]?' fresh':'')+'"><div class="t"><div class="title">🏆 '+esc(g.title)+'</div>'+moreBtn('g',g.id,'main quest')+'</div>'+
     (g.note?'<div class="hint">'+esc(g.note)+'</div>':'')+
     '<div class="bar"><i style="width:'+pct+'%"></i></div>'+
-    /* no percentage: the bar right above already shows it */
-    '<div class="pct">'+p.done+'/'+p.total+' steps</div>'+
+    /* no percentage: the bar right above already shows it. The main quest's
+       own deadline sits at the end of this line, the way a step's date sits
+       at the end of its row: red when late, orange today or tomorrow. */
+    '<div class="pct"><span>'+p.done+'/'+p.total+' steps</span>'+goalDueHtml(g)+'</div>'+
     goalFocusHtml(g)+
-    '<div class="steps">'+shown.map(stepRow).join('')+'</div>'+
+    '<div class="steps">'+stepsHtml(g.id,shown)+'</div>'+
     (more>0?'<button type="button" class="btn ghost small stepsmore" onclick="goalOpen[\''+g.id+'\']=true;render()">Show all '+steps.length+' steps</button>'
       :(all&&steps.length>3?'<button type="button" class="btn ghost small stepsmore" onclick="goalOpen[\''+g.id+'\']=false;render()">Show less</button>':''))+
     (finished?'<button class="btn go wide" onclick="doGoal(\''+g.id+'\')">Complete · '+payTxt(300,150)+'</button>':'')+
     addForm('step_'+g.id,'Add a step',
-      '<div class="stepadd"><input id="step_'+g.id+'" placeholder="Next step…">'+
+      /* name, difficulty and date, then the optional phase, then Add: the
+         button comes last so on a phone (where the row stacks) the phase is
+         filled before Add, not after it. Enter in the name adds too. */
+      '<div class="stepadd"><input id="step_'+g.id+'" placeholder="Next step…" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addStep(\''+g.id+'\')}">'+
       '<select id="stepd_'+g.id+'" aria-label="Difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option><option value="epic">Epic</option></select>'+
-      '<input type="date" id="stepdue_'+g.id+'" title="Due date (optional)" aria-label="Due date">'+
-      '<button class="btn go small" style="flex-shrink:0;white-space:nowrap" onclick="addStep(\''+g.id+'\')">Add step</button></div>')+'</div>';
+      '<input type="date" id="stepdue_'+g.id+'" title="Due date (optional)" aria-label="Due date"></div>'+
+      phaseField('stepph_'+g.id,g.id,stepPhase[g.id]||'','stepPhase[\''+g.id+'\']=this.value')+
+      '<button class="btn go small stepgo" onclick="addStep(\''+g.id+'\')">Add step</button>')+'</div>';
+}
+/* ---------- phases on a main quest's steps ----------
+   Optional stages ("Research", "Build", "Launch"). A goal whose steps carry
+   no phase draws exactly as before: one flat list, no headings. Once any
+   step has one, the steps shown on the card are drawn under a small heading
+   per phase, in the order the phases first appear (A.goalPhases), with the
+   steps that have none under "Ungrouped" last. Only the drawing groups:
+   which steps are shown (the next three open, or all) and the X/Y steps bar
+   stay goal-wide. */
+function stepsHtml(gid,shown){
+  var phases=A.goalPhases(state,gid);
+  if(!phases.length) return shown.map(stepRow).join('');
+  var out='';
+  phases.forEach(function(ph){
+    var rows=shown.filter(function(q){ return q.phase===ph; });
+    if(rows.length) out+='<div class="sphase">'+esc(ph)+'</div>'+rows.map(stepRow).join('');
+  });
+  var loose=shown.filter(function(q){ return !q.phase || phases.indexOf(q.phase)<0; });
+  if(loose.length) out+='<div class="sphase loose">Ungrouped</div>'+loose.map(stepRow).join('');
+  return out;
+}
+/* The phase you last typed or picked in a goal's Add a step, kept for the
+   next step (this visit only), so five Build steps mean typing Build once. */
+var stepPhase={};
+/* A phase box with the goal's existing phases as chips under it: a tap
+   fills the box, so a phase is never retyped. The chips are picked by
+   position in A.goalPhases (phasePick), so no phase text goes into an
+   onclick. `keep` is the oninput code that remembers the value. */
+function phaseField(inputId,gid,val,keep){
+  var phases=A.goalPhases(state,gid);
+  return '<div class="phaserow"><input id="'+inputId+'" maxlength="24" value="'+esc(val)+'" placeholder="Phase, optional (Research, Build…)" aria-label="Phase (optional)"'+
+      (keep?' oninput="'+keep+'"':'')+'>'+
+    (phases.length?'<div class="phchips" role="group" aria-label="Phases on this main quest">'+phases.map(function(ph,j){ var on=ph===val;
+      return '<button type="button" class="phchip'+(on?' on':'')+'" aria-pressed="'+on+'" onclick="phasePick(\''+inputId+'\',\''+gid+'\','+j+')">'+esc(ph)+'</button>'; }).join('')+'</div>':'')+
+  '</div>';
+}
+function phasePick(inputId,gid,j){
+  var ph=A.goalPhases(state,gid)[j]; if(ph==null) return;
+  var el=$('#'+inputId); if(!el) return;
+  el.value=(el.value===ph)?'':ph;   // tapping the picked phase again clears it
+  if(inputId==='stepph_'+gid) stepPhase[gid]=el.value;
+  var row=el.parentNode; if(row) [].forEach.call(row.querySelectorAll('.phchip'),function(b,k){ var on=A.goalPhases(state,gid)[k]===el.value; b.classList.toggle('on',on); b.setAttribute('aria-pressed',String(on)); });
+}
+/* ---------- finished main quests ----------
+   A completed main quest used to vanish everywhere but the log. It now sits
+   in a folded "Completed" list where it lived: in its folder, or under Main
+   quests when it is not filed. Newest first. doneOpen remembers which lists
+   are open for this visit only, so every list starts folded. */
+var doneOpen={};
+function dayShort(key){
+  /* returns '' for anything that is not a real day: the result goes into
+     innerHTML unescaped, so it must never echo its input back */
+  var d=new Date(key+'T00:00:00'); if(isNaN(d.getTime())) return '';
+  var o={month:'short',day:'numeric'}; if(d.getFullYear()!==new Date().getFullYear()) o.year='numeric';
+  return d.toLocaleDateString('en-US',o);
+}
+function doneGoalRow(g){
+  var p=A.goalProgress(state,g.id), bits=['Finished '+dayShort(g.doneOn)];
+  if(p.total) bits.push(p.total+' step'+(p.total===1?'':'s'));
+  if(g.focusMin) bits.push(fmtHm(g.focusMin)+' of focus');
+  return '<div class="item gdone"><span class="gdoneic" aria-hidden="true">🏆</span>'+
+    '<div class="grow"><div class="title">'+esc(g.title)+'</div><div class="meta">'+bits.join(' · ')+'</div></div>'+
+    moreBtn('g',g.id,'finished main quest')+'</div>';
+}
+/* key names the list in doneOpen: 'main', or 'f_' plus a folder id (an id
+   migrate has checked is letters, digits, _ or -) */
+function doneFold(list,key){
+  if(!list.length) return '';
+  list=list.slice().sort(function(a,b){ return a.doneOn<b.doneOn?1:a.doneOn>b.doneOn?-1:0; });
+  return '<details class="fold gdonefold"'+(doneOpen[key]?' open':'')+' ontoggle="doneOpen[\''+key+'\']=this.open">'+
+    '<summary>'+svgIcon('chevron-down','sm')+'<span>Completed</span><span class="cnt">'+list.length+'</span></summary>'+
+    '<div class="gdonelist">'+list.map(doneGoalRow).join('')+'</div></details>';
+}
+function goalDueHtml(g){
+  if(!g.due||g.doneOn) return '';
+  var today=RPG.todayKey(), lbl=dueLabel(g.due,today);
+  var cls=g.due<today?' late':(lbl==='due today'||lbl==='due tomorrow')?' soon':'';
+  return '<span class="gdue'+cls+'" title="Deadline '+esc(g.due)+'">'+svgIcon('calendar','sm')+esc(lbl.charAt(0).toUpperCase()+lbl.slice(1))+'</span>';
 }
 var goalOpen={};
 function stepRow(q){
@@ -1021,12 +1119,30 @@ function folderBox(f){
   var kinds=(it.goals.length?1:0)+(it.dailies.length?1:0)+(it.sides.length?1:0);
   function grp(label,html){ return html&&kinds>1?'<div class="fgl">'+label+'</div>'+html:html; }
   var spare=unfiledCount();
+  /* What was finished in this folder. With nothing open left, a folder that
+     had work in it reads as done (fdone), not as "Empty for now": the empty
+     invitation is only for a folder that never held anything. */
+  var finG=state.goals.filter(function(g){ return g.doneOn && g.folder===f.id; });
+  var finS=state.quests.filter(function(q){ return !q.recurring && q.doneOn && !q.main && q.folder===f.id; });
+  var allDone=!n && (finG.length+finS.length)>0;
+  function cnt(c,one,many){ return c?c+' '+(c===1?one:many):''; }
+  var doneTxt=[cnt(finG.length,'main quest','main quests'),cnt(finS.length,'side quest','side quests')].filter(function(x){return !!x;}).join(' and ')+' finished';
+  /* focus spent on this folder this week and month, the same line a main
+     quest card shows (projFocusLine; RPG.focusByProject counts a session for
+     the folder it was started on, and for the folder its main quest or quest
+     is in now). '' when there is none, so a folder with no focus adds nothing. */
+  var ffocus=projFocusLine('folder',f.id);
   return '<details class="fold qfolder"'+(f.open?' open':'')+' ontoggle="folderToggle(\''+f.id+'\',this.open)">'+
-    '<summary>'+svgIcon('chevron-down','sm')+'<span class="ficon" aria-hidden="true">'+svgIcon('folder')+'</span><span class="fname">'+esc(f.name)+'</span><span class="cnt">'+n+'</span>'+
+    '<summary>'+svgIcon('chevron-down','sm')+'<span class="ficon" aria-hidden="true">'+svgIcon('folder')+'</span><span class="fname">'+esc(f.name)+'</span>'+(allDone?'<span class="cnt fdonecnt" aria-label="All done">'+svgIcon('check','sm')+'</span>':'<span class="cnt">'+n+'</span>')+
       '<button type="button" class="btn ghost more" aria-label="More for this folder" title="More" onclick="event.preventDefault();event.stopPropagation();rowMenu(\'f\',\''+f.id+'\')">'+svgIcon('more-horizontal')+'</button></summary>'+
     '<div class="fbody">'+
+      (ffocus?'<div class="ffocus">⏳ '+ffocus+'</div>':'')+
       grp('Main quests',it.goals.map(goalCard).join(''))+grp('Daily quests',it.dailies.map(questRow).join(''))+grp('Side quests',it.sides.map(questRow).join(''))+
-      (n?'':'<div class="fempty"><span>Empty for now.</span>'+(spare?'<button type="button" class="btn small go" onclick="folderFill(\''+f.id+'\')">Add quests</button>':'')+'</div>')+
+      (n?'':allDone
+        ?'<div class="fdone"><span class="fdoneic" aria-hidden="true">🏆</span><div class="grow"><b>All done</b><small>'+doneTxt+'</small></div>'+
+          (spare?'<button type="button" class="btn small ghost" onclick="folderFill(\''+f.id+'\')">Add more</button>':'')+'</div>'
+        :'<div class="fempty"><span>Empty for now.</span>'+(spare?'<button type="button" class="btn small go" onclick="folderFill(\''+f.id+'\')">Add quests</button>':'')+'</div>')+
+      doneFold(finG,'f_'+f.id)+
       (n&&spare?'<button type="button" class="linkbtn fmovein" onclick="folderFill(\''+f.id+'\')">'+svgIcon('plus','sm')+' Move quests in</button>':'')+
       addForm('fq_'+f.id,'Add a side quest here','<div class="row"><input id="fqIn_'+f.id+'" placeholder="A task for '+esc(f.name)+'…" '+
         'onkeydown="if(event.key===\'Enter\'){event.preventDefault();addToFolder(\''+f.id+'\')}"><button class="btn go" onclick="addToFolder(\''+f.id+'\')">Add</button></div>')+
@@ -1145,12 +1261,15 @@ function renderQuests(){
   var chest=A.chestStatus(state);
   var sides=state.quests.filter(function(q){return !q.recurring && !q.doneOn && !q.main && !q.folder;});
   var goalsOpen=state.goals.filter(function(g){return !g.doneOn && !g.folder;});
+  var goalsDone=state.goals.filter(function(g){return g.doneOn && !g.folder;});
   /* when a section is empty only because its quests are filed, say so
      instead of the "nothing yet" invitation */
   var filedNote=function(what){ return '<div class="hint fnote">'+svgIcon('folder','sm')+' Your '+what+' are in your folders above.</div>'; };
   var goalHtml=goalsOpen.map(goalCard).join('') ||
     (state.goals.some(function(g){ return !g.doneOn && g.folder; })?filedNote('main quests'):
+    goalsDone.length?'<div class="hint gallset">Every main quest here is finished. Start the next one below.</div>':
     emptyState('🏆','No main quest yet',''));
+  goalHtml+=doneFold(goalsDone,'main');
   /* with folders, the rest sit under one plain heading, so it is clear
      they are simply not filed yet */
   var nf=unfiledCount(), hasF=(state.folders||[]).length>0;
@@ -1158,8 +1277,9 @@ function renderQuests(){
     foldersPanel()+
     (hasF?'<h2 class="qsechead">Not in a folder <span class="cnt">'+nf+'</span></h2>':'')+
     '<div class="panel mains"><h3>Main quests'+(goalsOpen.length?' <span class="cnt">'+goalsOpen.length+'</span>':'')+'</h3>'+goalHtml+
-      addForm('g','New main quest','<div class="row"><input id="gTitle" placeholder="Pass my driving test…">'+
-      '<button class="btn go" onclick="addGoal()">Add</button></div>'+folderSelect('gFolder'),'A big goal you split into steps, like an exam or an internship hunt.')+'</div>'+
+      addForm('g','New main quest','<input id="gTitle" placeholder="Pass my driving test…" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addGoal()}">'+
+      '<div class="row gdueset"><label class="plabel" for="gDue">Deadline</label><input type="date" id="gDue" aria-label="Deadline (optional)"><span class="hint">optional</span></div>'+
+      folderSelect('gFolder')+'<button class="btn wide go" onclick="addGoal()">Add main quest</button>','A big goal you split into steps, like an exam or an internship hunt.')+'</div>'+
     '<div class="grid two">'+
     '<div><div class="panel"><h3>Daily quests'+chestChip()+'</h3>'+
       (dailies.map(questRow).join('')||(state.quests.some(function(q){ return q.recurring && q.folder; })?filedNote('dailies'):emptyState('🔁','No dailies yet','A task that resets every morning and feeds the daily chest.')))+
@@ -1256,7 +1376,7 @@ function agendaPanel(){
   var items=A.agenda(state);
   var names={overdue:'Late',today:'Due today',week:'This week',later:'Later'};
   var exportBtn='<button class="btn small ghost right" onclick="event.preventDefault();exportICS()" title="Download an .ics file of quests with due dates for Apple/Google Calendar">'+svgIcon('calendar','sm')+' Export</button>';
-  if(!items.length) return '<summary><h3>Deadlines'+exportBtn+'</h3>'+svgIcon('chevron-down','sm')+'</summary>'+emptyState('🗓️','Nothing scheduled','Give a quest a due date and it lines up here.');
+  if(!items.length) return '<summary><h3>Deadlines'+exportBtn+'</h3>'+svgIcon('chevron-down','sm')+'</summary>'+emptyState('🗓️','Nothing scheduled','Give a quest or a main quest a due date and it lines up here.');
   var out='<summary><h3>Deadlines <span class="cnt">'+items.length+'</span>'+exportBtn+'</h3>'+svgIcon('chevron-down','sm')+'</summary>', last='';
   /* dates the app put on its own suggested steps before they became undated */
   var auto=A.suggestedStepDates(state);
@@ -1268,28 +1388,36 @@ function agendaPanel(){
   });
   return out;
 }
-/* One dated row, shared by Deadlines and Coming up: the tick, the title (and
-   the main quest it belongs to), and when. .ag and .ag.overdue are what the
-   tests read. */
+/* One dated row, shared by Deadlines and the Today strip: the tick, the
+   title (and the main quest a step belongs to), and when. A main quest with
+   its own deadline (it.goal, see RPG agenda) is the same row with the trophy,
+   its steps count, and a tick that completes the main quest (doGoal asks
+   first when steps are still open). .ag and .ag.overdue are what the tests
+   read. */
 function agRow(it){
-  var mainG=it.q.main?state.goals.find(function(g){return g.id===it.q.main;}):null;
+  var mainG=!it.goal&&it.q.main?state.goals.find(function(g){return g.id===it.q.main;}):null;
   var when=it.days<0?(-it.days)+'d late':it.days===0?'today':it.days===1?'tomorrow':it.days<7?DOW[new Date(it.q.due+'T00:00:00').getDay()]:'in '+it.days+'d';
-  return '<div class="ag '+it.bucket+'">'+tickHtml(false,false,'doQuest(\''+it.q.id+'\')','Clear '+it.q.title,'sm')+
-    '<div class="grow">'+subjIcon(it.q.title)+esc(it.q.title)+(mainG?'<div class="submeta">🏆 '+esc(mainG.title)+'</div>':'')+'</div>'+
+  var sub='';
+  if(it.goal){ var p=A.goalProgress(state,it.q.id); sub='<div class="submeta">Main quest'+(p.total?' · '+p.done+'/'+p.total+' steps':'')+'</div>'; }
+  else if(mainG) sub='<div class="submeta">🏆 '+esc(mainG.title)+'</div>';
+  return '<div class="ag '+it.bucket+(it.goal?' agoal':'')+'">'+tickHtml(false,false,(it.goal?'doGoal':'doQuest')+'(\''+it.q.id+'\')',(it.goal?'Complete ':'Clear ')+it.q.title,'sm')+
+    '<div class="grow">'+(it.goal?'🏆 ':subjIcon(it.q.title))+esc(it.q.title)+sub+'</div>'+
     '<span class="when">'+when+'</span></div>';
 }
 /* ---------- Today: the productivity dashboard ----------
    The order IS the product. Greeting, then only what is on fire (downed,
-   wounded, atonement), the deadlines line when there is one, the quick
+   wounded, atonement), today's focus line once there is focus, the
+   deadlines line when there is one, the quick
    actions, then the day: Now and Habits today together, then the "what
    opens next" line, one reminder
    slot (install or cloud) and the log card. Sage's draft and line are
    paused (SAGE_PLAN), so a new hero lands straight on Now.
    The first row of Now has to be on screen at 375x812 without scrolling;
    anything added above it costs exactly that height, so new banners go
-   below Now or into a slot, never above it. The one exception is Sage's
-   draft (draftCard): it is itself the list of what to do now, it shows only
-   until the plan is locked, and then Now is first again. Every class the tests read
+   below Now or into a slot, never above it. The exceptions: Sage's draft
+   (draftCard), which is itself the list of what to do now and shows only
+   until the plan is locked; and the two one-row lines (focus, deadlines),
+   which together still leave Now's first row in view at 375x812. Every class the tests read
    (.todayhead, .downbar, .woundbar, .redeembar, .nudgebar, .chestchip,
    .ag.overdue, .quick button.potion, #jNote, .hrbtn, #slHours) still renders
    here; move one and grep test-ui.js first. */
@@ -1307,6 +1435,10 @@ function renderToday(){
       '<span class="nb"><button class="btn small go" onclick="goMarket(\'hotel\')" title="What happens when you’re defeated?">🛏️ Rest</button><button class="btn small ghost" onclick="openDefeatInfo()" aria-label="How defeat works">ⓘ</button></span></div>'
       :(wounded&&sysOn('stakes')?'<div class="woundbar">🩸 <b>Wounded</b> - XP halved today. Rest at the Hotel or log good sleep to recover.</div>':''))+
     redemptionBar()+
+    /* today's worked time sits right under the greeting (after the rare
+       on-fire bars above): seeing it at a glance is the point of the line.
+       It is one 44px row and only exists once focus was logged today. */
+    focusTodayLine()+
     deadlineStrip()+
     sageLine()+
     quickActions()+
@@ -1417,7 +1549,7 @@ function nowPanel(){
    clear it. It replaced the Coming up panel, which sat under the lists where
    it was easy to miss. Due-today quests are also rows in Now (they are
    today's work); here they are counted as deadlines. Dates come from
-   A.agenda (side quests and steps with a due date). deadlinesOpen survives
+   A.agenda (side quests, steps and main quests with a date). deadlinesOpen survives
    re-renders, and the strip opens by itself when something is late. */
 var DEADLINE_DAYS=7, deadlinesOpen=false;
 function deadlineToggle(el){
@@ -1545,6 +1677,11 @@ function goodHabitRow(h){
   if(h.target<7) bits.push(A.weekCount(h)+'/'+h.target+' this wk');
   if(st>0) bits.push('🔥 '+st+(h.target<7?' wk'+(st===1?'':'s'):' day'+(st===1?'':'s')));
   else if(h.target>=7 && tab!=='today') bits.push('every day');
+  /* the rolling figure (A.habitConsistency) sits right after the streak on
+     the Habits tab, so a single miss no longer reads as starting from zero.
+     Today keeps its rows short, so it is not shown there. */
+  var cons=tab!=='today'?A.habitConsistency(h):null;
+  if(cons) bits.push(cons.unit==='days'?'kept '+cons.kept+' of '+cons.of+' days':'met '+cons.kept+' of '+cons.of+' weeks');
   /* the 7-day tiles stay on the Habits tab: on Today (and on day one, when
      they are seven empty tiles) they only add noise next to the tick */
   return '<div class="item h'+(done?' done':'')+(flashIds[h.id]?' fresh':'')+'">'+
@@ -2984,10 +3121,19 @@ function questIcon(title){
   for(var i=0;i<QUEST_ICONS.length;i++){ if(QUEST_ICONS[i][0].test(t)) return QUEST_ICONS[i][1]; }
   return '';
 }
+/* ROW_ICONS: whether quest, step, habit and dated rows draw the icon matched
+   from their title (questIcon). Off since Dec 2026: the dictionary can only
+   cover wording it knows, so on a real list some rows had an icon and their
+   neighbours did not, and the titles no longer lined up. Rows are now the
+   tick, the title and a plain meta line. Set it back to true and every row
+   that matches a word gets its icon again (and its life area shows without
+   the area's icon, as before). Rewards keep their pictures (shopIcon). */
+var ROW_ICONS=false;
 /* the icon before a row's title, drawn straight from its pixel symbol (no
    emoji text, so the title's text and what a screen reader hears stay
    exactly the title); aria-hidden, since the title says it all */
 function subjIcon(title){
+  if(!ROW_ICONS) return '';
   var e=questIcon(title), name=e&&window.PX&&PX.forEmoji(e);
   return name?'<span class="qic" aria-hidden="true">'+PX.color(name)+'</span>':'';
 }
@@ -3318,6 +3464,15 @@ function saveDailyLog(){
    stacks them. The class names inside (.insight, .frow, .fseg, .heatmap,
    .hc.lN, .trophy, .brow, .review, .rv.suggest, .chart .col, .stat .v,
    .achgrid .ach) are what the tests query; rename one and a test goes red. */
+/* The energy finding names clock hours: print them in the device's 12 or
+   24 hour format (fmtHour), like every other time in the app. Any other
+   finding is shown as the engine wrote it. */
+function insightText(f){
+  if(f.kind!=='energy'||!f.hours) return f.text;
+  function at(h){ var d=new Date(); d.setHours(h,0,0,0); return fmtHour(d.getTime()); }
+  return 'On your best-mood days, most of your focus happens between '+at(f.hours[0])+' and '+at(f.hours[1])+'.'+
+    (f.loHours?' On low days it shifts to '+at(f.loHours[0])+' to '+at(f.loHours[1])+'.':'');
+}
 function insightsPanel(){
   var iv=RPG.insights(state);
   var body;
@@ -3326,10 +3481,27 @@ function insightsPanel(){
   } else if(!iv.findings.length){
     body='<div class="empty">No clear pattern yet. Keep logging.</div>';
   } else {
-    body=iv.findings.map(function(f){ return '<div class="insight"><span class="ic">'+f.icon+'</span><span>'+esc(f.text)+'</span></div>'; }).join('');
+    body=iv.findings.map(function(f){ return '<div class="insight"><span class="ic">'+f.icon+'</span><span>'+esc(insightText(f))+'</span></div>'; }).join('');
   }
   /* the heading says what the panel is, so it needs no subtitle */
   return '<div class="panel insights"><h3>What moves your mood</h3>'+body+'</div>';
+}
+/* Your board: what the open quests are made of, right now (RPG.questMix).
+   A snapshot, so it means something from day one and needs no Detailed
+   stats: one stacked bar, then each kind with its share and count. The
+   shares are rounded so they always add up to 100. */
+var MIX_KINDS=[['side','Side quests','one-off','var(--info)'],['steps','Main quest steps','','var(--gold)'],['daily','Dailies','repeating','var(--ok)']];
+function questMixPanel(){
+  var mx=RPG.questMix(state);
+  if(!mx.total) return '<div class="panel qmix"><h3>Your board</h3><div class="empty">No open quests yet. Add one and its kind shows here.</div></div>';
+  var pct={}, left=100, order=MIX_KINDS.slice().sort(function(a,b){ return mx[b[0]]-mx[a[0]]; });
+  order.forEach(function(k,i){ pct[k[0]]=i===order.length-1?left:Math.round(mx[k[0]]/mx.total*100); left-=pct[k[0]]; });
+  var bar=MIX_KINDS.map(function(k){ return mx[k[0]]?'<i style="width:'+(mx[k[0]]/mx.total*100)+'%;background:'+k[3]+'" title="'+k[1]+': '+pct[k[0]]+'%"></i>':''; }).join('');
+  var rows=MIX_KINDS.map(function(k){
+    return '<div class="qmrow'+(mx[k[0]]?'':' none')+'"><span class="qmdot" style="background:'+k[3]+'"></span><span class="qmname">'+k[1]+(k[2]?' <small>'+k[2]+'</small>':'')+'</span>'+
+      '<span class="qmpct">'+pct[k[0]]+'%</span><span class="qmn">'+mx[k[0]]+'</span></div>';
+  }).join('');
+  return '<div class="panel qmix"><h3>Your board <span class="cnt">'+mx.total+' open</span></h3><div class="qmbar" aria-hidden="true">'+bar+'</div>'+rows+'</div>';
 }
 /* Focus by project: each main quest and folder that had focus this calendar
    week or month, with both totals side by side (RPG.focusByProject). */
@@ -3370,6 +3542,116 @@ function focusPanel(){
   var total=f.totalMin?'<span class="cnt">'+fmtHm(f.totalMin)+'</span>':'';
   return '<div class="panel"><h3>Focus by life area'+total+toggle+'</h3>'+body+'</div>';
 }
+/* ---------- Today's focus timeline ----------
+   When you worked today, not only how much. RPG.focusBlocks gives each paid
+   session as a block from start to end; the panel on Progress draws them on
+   one clock-time track (one segment per session, coloured by life area like
+   Focus by life area), the line on Today (focusTodayLine) only sums them up
+   and jumps here. Times follow the device's own clock format (3:40 PM, or
+   15:40 on a French phone). */
+/* Dates and times are always English, like the rest of the app (a French
+   browser used to turn "Today" / "Yesterday" rows into "jeu. 3 déc."), with
+   only the 12 or 24 hour clock taken from the device: 3:40 PM or 15:40. */
+function use12h(){ try{ var hc=new Intl.DateTimeFormat([],{hour:'numeric'}).resolvedOptions(); return hc.hourCycle?(hc.hourCycle==='h11'||hc.hourCycle==='h12'):!!hc.hour12; }catch(e){ return true; } }
+function fmtClock(ts){ return new Date(ts).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:use12h()}); }
+function fmtHour(ts){ var h12=use12h(); return new Date(ts).toLocaleTimeString('en-US',h12?{hour:'numeric',hour12:true}:{hour:'2-digit',minute:'2-digit',hour12:false}); }
+function skillPlain(id){ var k=id&&state.skills.find(function(x){return x.id===id;}); return k?k.name:''; }
+/* what one block says on hover, on a tap and to a screen reader */
+function ftlInfo(bl){
+  var what=bl.label||skillPlain(bl.skillId);
+  return fmtClock(bl.start)+' to '+fmtClock(bl.end)+' · '+fmtHm(bl.min)+(what?' · '+what:'');
+}
+/* The window the track shows: 7:00 to 23:00 by default, stretched in whole
+   hours to hold every block with an hour to spare, never past midnight
+   either way, and at least 6 hours wide so one short session is not a wall. */
+function ftlWindow(blocks,now){
+  var d0=new Date(now); d0.setHours(0,0,0,0);
+  var day0=d0.getTime(), H=3600000, a=7, b=23;
+  blocks.forEach(function(bl){
+    a=Math.min(a,Math.floor((bl.start-day0)/H)-1);
+    b=Math.max(b,Math.ceil((bl.end-day0)/H)+1);
+  });
+  /* late in the evening the window reaches past now, so the Now line always
+     has somewhere to stand (23:30 widens it to midnight) */
+  b=Math.max(b,Math.ceil((now-day0)/H));
+  a=Math.max(0,a); b=Math.min(24,b);
+  if(b-a<6){ b=Math.min(24,a+6); a=Math.max(0,b-6); }
+  return {from:day0+a*H, to:day0+b*H, a:a, b:b};
+}
+/* Lanes for overlaps: a block that starts before the previous one ended (a
+   stale or doubled timer) drops to the next lane instead of being drawn on
+   top of it. Three lanes at most; anything beyond shares the third. */
+var FTL_LANE=18;
+function ftlLanes(blocks){
+  var ends=[];
+  return blocks.map(function(bl){
+    var lane=0; while(lane<ends.length && ends[lane]>bl.start) lane++;
+    if(lane>2) lane=2;
+    ends[lane]=Math.max(ends[lane]||0,bl.end);
+    return lane;
+  });
+}
+var ftlPick=-1;   // the block whose times are shown under the track (screen state)
+function focusTimelinePanel(){
+  var now=new Date(), blocks=RPG.focusBlocks(state,now);
+  var head='<h3>Today\'s focus</h3>';
+  if(!blocks.length){ ftlPick=-1; return '<div class="panel ftl" id="ftl">'+head+'<div class="empty">No focus logged yet today.</div></div>'; }
+  if(ftlPick>=blocks.length) ftlPick=-1;
+  var total=0, last=0;
+  blocks.forEach(function(bl){ total+=bl.min; last=Math.max(last,bl.end); });
+  var w=ftlWindow(blocks,now), span=w.to-w.from, lanes=ftlLanes(blocks), nl=Math.max.apply(null,lanes)+1;
+  var step=(w.b-w.a)<=12?2:3, lines='', labels='';
+  for(var hr=Math.ceil(w.a/step)*step; hr<=w.b; hr+=step){
+    var x=(hr-w.a)/(w.b-w.a)*100, edge=hr===w.a?' first':hr===w.b?' last':'';
+    lines+='<i class="ftlgl" style="left:'+x+'%"></i>';
+    labels+='<span class="ftllab'+edge+'" style="left:'+x+'%">'+esc(fmtHour(w.from+(hr-w.a)*3600000))+'</span>';
+  }
+  var segs=blocks.map(function(bl,i){
+    var s0=Math.max(bl.start,w.from), e0=Math.min(bl.end,w.to), info=ftlInfo(bl);
+    return '<button type="button" class="ftlseg'+(ftlPick===i?' on':'')+'" data-i="'+i+'" '+
+      'style="left:'+((s0-w.from)/span*100)+'%;width:'+(Math.max(0,e0-s0)/span*100)+'%;top:'+(lanes[i]*FTL_LANE+3)+'px;background:'+skillColorById(bl.skillId||'__none')+'" '+
+      'title="'+esc(info)+'" aria-label="'+esc(info)+'" aria-pressed="'+(ftlPick===i)+'" onclick="ftlShow('+i+')"></button>';
+  }).join('');
+  /* the orange line is the time right now: a small "Now 22:31" tag sits
+     above it (kept inside the panel near either edge), and the line gets a
+     dot on top, so it never reads as just another session or gridline */
+  var inNow=now>=w.from&&now<=w.to, nx=(now-w.from)/span*100;
+  var nowMark=inNow?'<i class="ftlnow" style="left:'+nx+'%" aria-hidden="true"></i>':'';
+  var nowTag=inNow?'<div class="ftlnowrow"><span class="ftlnowlab'+(nx>82?' end':nx<18?' start':'')+'" style="left:'+nx+'%">Now '+esc(fmtClock(now))+'</span></div>':'';
+  return '<div class="panel ftl" id="ftl">'+head+
+    '<div class="ftlsum"><b>'+fmtHm(total)+'</b> · '+blocks.length+' session'+(blocks.length===1?'':'s')+' · last ended '+esc(fmtClock(last))+'</div>'+
+    nowTag+'<div class="ftltrack" style="height:'+(nl*FTL_LANE+6)+'px">'+lines+nowMark+segs+'</div>'+
+    '<div class="ftlaxis">'+labels+'</div>'+
+    '<div class="ftldet" id="ftlDet" aria-live="polite">'+(ftlPick>=0?esc(ftlInfo(blocks[ftlPick])):'Tap a session for its times')+'</div>'+
+  '</div>';
+}
+/* a tap shows that block's times under the track (a second tap hides
+   them), in place: no redraw, so nothing on the page moves */
+function ftlShow(i){
+  var blocks=RPG.focusBlocks(state); if(!blocks[i]) return;
+  ftlPick=ftlPick===i?-1:i;
+  [].forEach.call(document.querySelectorAll('#ftl .ftlseg'),function(b){ var on=Number(b.getAttribute('data-i'))===ftlPick; b.classList.toggle('on',on); b.setAttribute('aria-pressed',String(on)); });
+  var det=$('#ftlDet'); if(det) det.textContent=ftlPick>=0?ftlInfo(blocks[ftlPick]):'Tap a session for its times';
+}
+/* The one line on Today: total and when the last session ended, hidden until
+   something is logged today. It is a button that opens Progress at the
+   timeline; the timeline itself stays off Today. */
+function focusTodayLine(){
+  var blocks=RPG.focusBlocks(state); if(!blocks.length) return '';
+  var total=0, last=0; blocks.forEach(function(bl){ total+=bl.min; last=Math.max(last,bl.end); });
+  /* two lines: "You worked 1h 35m today" leads, plainly, and when the last
+     session ended sits under it in small type (on one line it was cut off
+     on a phone) */
+  var txt='You worked '+fmtHm(total)+' today, last session ended '+fmtClock(last);
+  return '<button type="button" class="ftline" onclick="goFocusTimeline()" aria-label="'+esc(txt)+'. Open the timeline on Progress">'+
+    '<span class="ftlic" aria-hidden="true">⏳</span><span class="ftltxt"><span class="ftlmain">You worked <b>'+fmtHm(total)+'</b> today</span>'+
+      '<span class="ftlsub">Last session ended '+esc(fmtClock(last))+'</span></span>'+svgIcon('chevron-right','sm')+'</button>';
+}
+function goFocusTimeline(){
+  go('stats');
+  var p=$('#ftl'); if(!p) return;
+  try{ p.scrollIntoView({block:'start',behavior:reduceMotion()?'auto':'smooth'}); }catch(e){ if(p.scrollIntoView) p.scrollIntoView(); }
+}
 /* GitHub-style consistency grid: 12 weeks of days, one square each, lit by XP.
    Returns the grid, its key and a one-line caption; streakPanel() puts the
    streak numbers above it. The grid always draws (an empty wall is the promise
@@ -3392,12 +3674,14 @@ function streakPanel(){
   var h=state.hero, best=Math.max(h.bestStreak||0,h.streak||0);
   var act=RPG.heatmap(state,12).activeDays;
   var shield=(h.shields||0)>0?'<span class="cnt shieldon" title="Used automatically the first day you miss, so the streak survives">'+svgIcon('shield','sm')+' shield held</span>':'';
-  return '<div class="panel streakcard"><h3>Streak'+shield+'</h3>'+
+  /* .streakbody puts the numbers beside the grid on a wide screen (they
+     stack on a phone), so the grid no longer sits alone in an empty panel */
+  return '<div class="panel streakcard"><h3>Streak'+shield+'</h3><div class="streakbody">'+
     '<div class="streaknums">'+
       '<div class="sn cur"><span class="snn">'+svgIcon('flame')+'<b class="v">'+h.streak+'</b></span><span class="k">day'+(h.streak===1?'':'s')+' running</span></div>'+
       '<div class="sn"><b class="v">'+best+'</b><span class="k">best streak</span></div>'+
       '<div class="sn"><b class="v">'+act+'</b><span class="k">active day'+(act===1?'':'s')+'</span></div>'+
-    '</div>'+heatmapPanel()+'</div>';
+    '</div><div class="streakgrid">'+heatmapPanel()+'</div></div></div>';
 }
 /* trophy shelf: every weekly boss slain */
 function trophyShelf(){
@@ -3544,14 +3828,9 @@ function sleepChartHtml(w){
   return '<div class="chart sleepchart">'+cols+'</div>'+
     '<div class="chartcap">Sleep · <b>'+nightAvg+'h</b> a night</div>';
 }
-/* ---------- This week: three rings ----------
-   XP against last week, habits kept against what the targets asked for, focus
-   minutes against a weekly target. Each is a plain number the user can act
-   on, which is why the rings do not share a scale. */
-/* Minutes that fill the Focus ring: five hour-long blocks a week. A display
-   target only, nothing in the engine reads it and the payout is the same
-   either way. */
-var FOCUS_WEEK_TARGET=300;
+/* ---------- Last 7 days: three rings ----------
+   Focus, habit days and XP (weekRings). Each is a plain number the user can
+   act on, which is why the rings do not share a scale. */
 /* XP earned in the seven days before the current seven. weekStats() only
    covers the current window, so this walks state.log the same way it does. */
 function lastWeekXp(){
@@ -3560,40 +3839,61 @@ function lastWeekXp(){
   var xp=0; state.log.forEach(function(e){ if(keys[e.day]) xp+=e.xp||0; });
   return xp;
 }
-/* Good habits kept in the last seven days against their targets. A daily habit
-   can be checked seven times, a 3x-a-week one three; checks past the target do
-   not count, so the ring tops out at 100%. Reads each habit's own history, not
-   the log, so a deleted habit stops counting on both sides. */
-function habitsKeptWeek(){
-  var keys={};
-  for(var i=6;i>=0;i--){ var d=new Date(); d.setDate(d.getDate()-i); keys[RPG.todayKey(d)]=true; }
-  var kept=0, possible=0;
-  state.habits.forEach(function(h){
-    if(h.type!=='good') return;
-    var target=Math.max(1,Math.min(7,h.target||7)), seen={}, hits=0;
-    (h.history||[]).forEach(function(k){ if(keys[k]&&!seen[k]){ seen[k]=true; hits++; } });
-    possible+=target; kept+=Math.min(target,hits);
-  });
-  return {kept:kept, possible:possible, pct:possible?kept/possible:0};
+/* How many of the last seven days this hero has actually been playing: from
+   the oldest day in the log or in a habit's history, up to 7. A hero who
+   started three days ago is measured on three days, so an early week never
+   reads as four missed days. */
+function playDays(){
+  var oldest=null;
+  function see(k){ if(typeof k==='string'&&/^\d{4}-\d\d-\d\d$/.test(k)&&(!oldest||k<oldest)) oldest=k; }
+  state.log.forEach(function(e){ see(e.day); });
+  state.habits.forEach(function(h){ (h.history||[]).forEach(see); });
+  if(!oldest) return 1;
+  var n=Math.round((new Date(RPG.todayKey()+'T00:00:00')-new Date(oldest+'T00:00:00'))/86400000)+1;
+  return Math.max(1,Math.min(7,n));
+}
+/* Days, among the days played this week, on which at least one good habit
+   was kept. It replaced "kept/possible check-ins" (1/17 on a first week read
+   as failure): a day counts once whichever habits it holds. */
+function habitDaysWeek(){
+  var den=playDays(), keys={}, hit={};
+  for(var i=den-1;i>=0;i--){ var d=new Date(); d.setDate(d.getDate()-i); keys[RPG.todayKey(d)]=true; }
+  var good=state.habits.filter(function(h){ return h.type==='good'; });
+  good.forEach(function(h){ (h.history||[]).forEach(function(k){ if(keys[k]) hit[k]=true; }); });
+  var days=Object.keys(hit).length;
+  return {any:good.length>0, days:days, of:den, pct:days/den};
 }
 /* cap is the one grey line under a ring; '' leaves it out */
 function ringCard(pct,stroke,num,label,cap,cls){
   return '<div class="wring'+(cls?' '+cls:'')+'">'+miniRing(pct,88,stroke,6,'pring')+
     '<b class="wv">'+num+'</b><span class="wl">'+label+'</span>'+(cap?'<span class="wd">'+cap+'</span>':'')+'</div>';
 }
-/* Each ring's caption says only what the big number cannot: the XP ring its
-   change on last week (nothing to compare in a first week), the focus ring its
-   target. The habits ring shows kept/possible as the number itself. */
+/* The three rings, lead first: focus, habit days, then XP. XP comes last on
+   purpose: a raw total is the least telling of the three, its ring only
+   compares with last week.
+   - Focus: against the player's own daily goal times seven, only when they
+     chose one on the Focus screen (settings.focusGoalSet). Otherwise no target
+     is implied: the ring is the days with any focus, among the days played.
+   - Habit days: see habitDaysWeek. A hero with no habit yet sees a dash.
+   Each caption says only what the big number cannot. */
 function weekRings(w){
   var xpNow=w.tot.xp, xpPrev=lastWeekXp(), diff=xpNow-xpPrev;
-  var xpPct=xpPrev>0?Math.min(1,xpNow/xpPrev):(xpNow>0?1:0);
+  /* XP is the quiet ring: grey, and filled only against last week. With no
+     last week to compare with it stays an empty track, where it used to be
+     a full orange ring that looked like a goal met. */
+  var xpPct=xpPrev>0?Math.min(1,xpNow/xpPrev):0;
   var xpCap=xpPrev>0?(diff===0?'same as last week':(diff>0?'+':'-')+Math.abs(diff)+' vs last week'):'';
-  var hk=habitsKeptWeek();
-  var fm=w.tot.focusMin;
+  var hd=habitDaysWeek();
+  var fm=w.tot.focusMin, fg=state.settings.focusGoal||0, chosen=!!state.settings.focusGoalSet&&fg>0, focusRing;
+  if(chosen) focusRing=ringCard(Math.min(1,fm/(fg*7)),'var(--info)',fmtHm(fm),'focus','your goal: '+fmtHmShort(fg)+' a day');
+  else {
+    var fb=RPG.focusByDay(state,hd.of), fdays=fb.days.filter(function(d){ return fb.per[d].total>0; }).length;
+    focusRing=ringCard(fdays/hd.of,'var(--info)',fmtHm(fm),'focus','on '+fdays+' of '+hd.of+' day'+(hd.of===1?'':'s'));
+  }
   return '<div class="rings">'+
-    ringCard(xpPct,'var(--brand)',String(xpNow),'XP',xpCap,diff>0&&xpPrev>0?'up':'')+
-    ringCard(hk.pct,'var(--ok)',hk.kept+'/'+hk.possible,'habits kept','')+
-    ringCard(Math.min(1,fm/FOCUS_WEEK_TARGET),'var(--info)',fmtHm(fm),'focus','of '+(FOCUS_WEEK_TARGET%60?fmtHm(FOCUS_WEEK_TARGET):(FOCUS_WEEK_TARGET/60)+'h'))+
+    focusRing+
+    (hd.any?ringCard(hd.pct,'var(--ok)',hd.days+'/'+hd.of,'habit days','kept at least one'):ringCard(0,'var(--ok)','-','habit days','no habit yet'))+
+    ringCard(xpPct,'var(--text-2)',String(xpNow),'XP',xpCap,diff>0&&xpPrev>0?'up':'')+
     '</div>';
 }
 /* The Progress screen, top to bottom: header row, hero card, life areas (the
@@ -3607,7 +3907,7 @@ var achAll=false, logAll=false;
 var advOpen={};
 function logShift(d,n){ var x=new Date(d+'T00:00:00'); x.setDate(x.getDate()+n); return RPG.todayKey(x); }
 function logMonday(d){ var x=new Date(d+'T00:00:00'); return logShift(d,-((x.getDay()+6)%7)); }
-function logDate(d,withDay){ return new Date(d+'T00:00:00').toLocaleDateString(undefined,withDay?{weekday:'short',day:'numeric',month:'short'}:{day:'numeric',month:'short'}); }
+function logDate(d,withDay){ return new Date(d+'T00:00:00').toLocaleDateString('en-US',withDay?{weekday:'short',day:'numeric',month:'short'}:{day:'numeric',month:'short'}); }
 function logDayHtml(d, entries){
   var today=RPG.todayKey(), xp=0, coins=0;
   entries.forEach(function(e){ xp+=e.xp||0; if(e.coins>0) coins+=e.coins; });
@@ -3629,7 +3929,7 @@ function logDayHtml(d, entries){
     '<summary>'+svgIcon('chevron-down','sm')+'<span class="lfname">'+name+'</span><span class="lfmeta">'+meta+'</span></summary>'+rows+'</details>';
 }
 function renderStats(){
-  var w=RPG.weekStats(state);
+  var w=RPG.weekStats(state), detailed=!!state.settings.detailedStats;
   var maxXp=Math.max.apply(null,w.days.map(function(d){return w.per[d].xp;}).concat([1]));
   var chart=w.days.map(function(d){
     var v=w.per[d].xp;
@@ -3680,8 +3980,9 @@ function renderStats(){
      never in doubt. Coin tiles wait for the Market and the monster tile for
      HP and monsters, like everywhere else (staged heroes, Calm). */
   var tiles='<div class="statgrid">'+
-    (sysOn('rewards')?'<div class="stat"><div class="v">'+w.tot.earned+'</div><div class="k">coins earned</div></div>'+
-      '<div class="stat"><div class="v">'+w.tot.spent+'</div><div class="k">coins spent</div></div>':'')+
+    /* coins earned is gone (it only restated the XP); rewards bought counts
+       purchases, not coins: the same ones Detailed stats counts all-time */
+    (sysOn('rewards')?'<div class="stat"><div class="v">'+w.tot.bought+'</div><div class="k">rewards bought</div></div>':'')+
     '<div class="stat"><div class="v b">'+w.tot.quests+'</div><div class="k">quests cleared</div></div>'+
     (sysOn('stakes')?'<div class="stat"><div class="v r">'+w.tot.slips+'</div><div class="k">monster hits</div></div>':'')+
     '</div>';
@@ -3700,24 +4001,29 @@ function renderStats(){
     '<div class="proghead"><span class="hi">Progress</span>'+
       '<button class="btn small" onclick="shareRecap()" title="Create a shareable image of your week">'+svgIcon('arrow-up-right','sm')+' Share my week</button></div>'+
     '<div class="panel herocard">'+heroSheetTop('card')+'</div>'+
-    /* render() swaps #skillsRow into this slot right after the view is built.
-       The hint was asked for (life areas were unclear to new heroes): keep it. */
+    /* render() swaps #skillsRow into this slot right after the view is built */
     '<div class="panel lifeareas"><h3>Life areas <span class="cnt">'+state.skills.length+'</span></h3>'+
-      '<div class="hint lahint">Every quest and habit feeds one. Higher levels pay bonus XP.</div>'+
       '<div id="skillsSlot"></div></div>'+
     /* "Last 7 days", not "This week": the Focus by project panel uses the
        calendar week, and both reading "this week" would mean two things */
-    '<div class="panel thisweek"><h3>Last 7 days</h3>'+weekRings(w)+tiles+chroniclePanel()+reviewBox()+'</div>'+
+    /* the week's one tip (reviewBox) stands on its own: the chronicle's
+       named title ("The Uneven Road") above one sentence read as a section */
+    '<div class="panel thisweek"><h3>Last 7 days</h3>'+weekRings(w)+tiles+reviewBox()+'</div>'+
     ladderPanel()+
     streakPanel()+
+    questMixPanel()+
     lifeTiles+
-    '<div class="panel xpchart"><h3>XP by day</h3>'+
+    /* XP by day (with the mood strip and sleep chart inside it), Focus by
+       life area and the Adventure log are for the data-curious: they show
+       only with Detailed stats on (Settings, Appearance; off by default) */
+    (detailed?'<div class="panel xpchart"><h3>XP by day</h3>'+
     chartDefs()+
     '<div class="chart">'+chart+'</div>'+
     moodRow+
-    sleepChartHtml(w)+'</div>'+
+    sleepChartHtml(w)+'</div>':'')+
     detailedStatsHtml()+
-    focusPanel()+
+    focusTimelinePanel()+
+    (detailed?focusPanel():'')+
     projectFocusPanel()+
     goldMinePanel()+
     insightsPanel()+
@@ -3727,7 +4033,7 @@ function renderStats(){
     /* titles are earned (RPG.bestTitle); until the first one, say how */
     (state.hero.title?'':'<div class="hint achhint">Your first achievement earns you a title.</div>')+
     '<div class="achgrid">'+achHtml+'</div>'+achMore+'</div>'+
-    '<div class="panel"><h3>Adventure log</h3><div class="advlog">'+logHtml+'</div>'+logMore+'</div>'+
+    (detailed?'<div class="panel"><h3>Adventure log</h3><div class="advlog">'+logHtml+'</div>'+logMore+'</div>':'')+
     '</div>';
 }
 
@@ -3767,7 +4073,7 @@ function detailedStatsHtml(){
       tile(c.daysWon||0,'days won')+
       tile(c.chests||0,'chests opened')+
       (sysOn('boss')?tile(c.bosses||0,'bosses slain'):'')+
-      (coins?tile(c.purchases||0,'treats bought'):'')+
+      (coins?tile(c.purchases||0,'rewards bought'):'')+   // the same name as the week tile on Last 7 days
       (c.ascensions?tile(c.ascensions,'ascensions'):'')+
     '</div></div>';
 }
@@ -4007,11 +4313,12 @@ function addDaily(){
 function addStep(goalId){
   var el=$('#step_'+goalId), t=el?el.value.trim():''; if(!t) return;
   var dueEl=$('#stepdue_'+goalId);
-  A.addQuest(state,{title:t,diff:$('#stepd_'+goalId).value,due:(dueEl&&dueEl.value)||null,main:goalId});
+  var phEl=$('#stepph_'+goalId);
+  A.addQuest(state,{title:t,diff:$('#stepd_'+goalId).value,due:(dueEl&&dueEl.value)||null,main:goalId,phase:phEl?phEl.value:''});
   persist(); render(); track('quest_added',{kind:'step'});
 }
 function addGoal(){ var t=$('#gTitle').value.trim(); if(!t) return;
-  A.addGoal(state,{title:t,note:'',folder:folderPicked('gFolder')}); persist(); render(); track('main_quest_added'); }
+  A.addGoal(state,{title:t,note:'',due:($('#gDue')||{}).value||null,folder:folderPicked('gFolder')}); persist(); render(); track('main_quest_added'); }
 function doGoal(id){
   var p=A.goalProgress(state,id);
   function finish(){ var r=A.completeGoal(state,id); persist(); render(); if(r){ confetti(); fx(r); track('main_quest_completed',{steps_done:p.done,steps_total:p.total}); } afterAction(); }
@@ -4267,22 +4574,30 @@ function heroSheetTop(where){
   /* The Progress card ('card') sits right under the hero banner, which already
      shows the avatar, name, title, level, rank and XP bar. So the card skips
      all of that and leads with what is next: XP to the next level, the next
-     rank, HP. The Hero sheet (openCharacter) still gets the full block. */
+     rank, HP. The Hero sheet (openCharacter) gets only the identity block
+     below. */
   if(card) return '<div class="herotop card">'+
     '<div class="nextlv"><span class="nlv"><b>'+left+'</b> XP to Lv.'+(h.level+1)+'</span>'+
     (nr
       ?'<button class="btn ghost small ranknext" aria-label="Next rank '+nr.code+' at level '+nr.min+'. See all ranks" onclick="openRanks()">▲ Rank '+nr.code+' at Lv.'+nr.min+' '+svgIcon('chevron-right','sm')+'</button>'
       :'<button class="btn ghost small ranknext" aria-label="Max rank reached. Ascend into a new season" onclick="openAscend()">✦ Max rank. Ascend into a new season '+svgIcon('chevron-right','sm')+'</button>')+
     '</div>'+
-    '<div class="hpline">'+(sysOn('stakes')?'<span>❤️ HP '+h.hp+' / '+maxHp+'</span>'+
-      '<button class="btn small" onclick="openDefeatInfo()">What happens at zero HP?</button>':'')+
-      '<button class="btn small" onclick="openCharacter()" title="Name, avatar, theme">'+svgIcon('pencil','sm')+' Customize</button>'+
+    /* one quiet row under the lead line: HP with its explainer, and
+       Customize, as text links rather than three boxed buttons */
+    '<div class="hpline">'+(sysOn('stakes')?'<span class="hpv">❤️ HP '+h.hp+' / '+maxHp+'</span>'+
+      '<button class="linkbtn" onclick="openDefeatInfo()">What happens at zero HP?</button>':'')+
+      '<button class="linkbtn" onclick="openCharacter()" title="Name, avatar, theme">'+svgIcon('pencil','sm')+' Customize</button>'+
     '</div>'+
-    todayGlance()+
+    /* no "today +XP · coins · focus" line any more: the week rings, the focus
+       line on Today and Today's focus already say it */
     '</div>';
-  return '<div class="herotop">'+
-    '<div class="heroid"><div class="heroav">'+avHtml(h.avatar)+'</div>'+
-      '<div class="grow"><div class="heroname">'+esc(h.name)+'</div>'+
+  /* The Hero sheet is for who you are: the banner previews the avatar, frame
+     and name being picked (charAvHtml, #charName), and nothing is saved until
+     Save. XP, the next rank, HP and today's totals live on the Progress card
+     ('card' above) and the header, so the sheet no longer repeats them. */
+  return '<div class="herotop sheet">'+
+    '<div class="heroid"><span id="charAv">'+charAvHtml()+'</span>'+
+      '<div class="grow"><div class="heroname" id="charName">'+esc(charName||h.name)+'</div>'+
       /* the pixel font is allowed here because the number is 14px or larger;
          the same chip as the header, so it opens the same ranks sheet */
       '<div class="herometa"><span class="lvbig">LV.'+h.level+'</span>'+
@@ -4290,38 +4605,53 @@ function heroSheetTop(where){
         '<span class="hint">'+esc(r.name)+asc+'</span></div>'+
       /* titles are earned, not picked (RPG.bestTitle): no button here */
       (h.title
-        ?'<div><span class="herotitle" title="Earned title: your best achievement">✦ '+esc(h.title)+' ✦</span></div>'
+        ?'<div><span class="herotitle" title="Earned title: your best achievement. It changes by itself as you earn better ones.">✦ '+esc(h.title)+' ✦</span></div>'
         :'<div><span class="herotitle empty">Your first achievement earns you a title</span></div>')+
       '</div></div>'+
-    '<div class="heroxp"><div class="bar xp" title="XP '+h.xp+' of '+need+'"><i style="width:'+Math.min(100,h.xp/need*100)+'%"></i></div>'+
-      '<div class="xpline"><span>'+h.xp+' / '+need+' XP</span><span>'+left+' to Lv.'+(h.level+1)+'</span></div></div>'+
-    /* the rank progress line is a button: the ranks sheet explains what the
-       next rank is, and at max rank the same tap starts the ascension flow */
-    (nr
-      ?'<button class="btn ghost small ranknext" aria-label="Next rank '+nr.code+' at level '+nr.min+'. See all ranks" onclick="openRanks()">▲ Rank '+nr.code+' at Lv.'+nr.min+' '+svgIcon('chevron-right','sm')+'</button>'
-      :'<button class="btn ghost small ranknext" aria-label="Max rank reached. Ascend into a new season" onclick="openAscend()">✦ Max rank. Ascend into a new season '+svgIcon('chevron-right','sm')+'</button>')+
-    /* the HP half of this row waits for HP and monsters (staged heroes, Calm) */
-    '<div class="hpline">'+(sysOn('stakes')?'<span>❤️ HP '+h.hp+' / '+maxHp+'</span>'+
-      '<button class="btn small" onclick="openDefeatInfo()">What happens at zero HP?</button>':'')+
-    '</div>'+
-    todayGlance()+
+    '<div class="charstate" id="charState" aria-live="polite">'+charStateTxt()+'</div>'+
     '</div>';
 }
-function openCharacter(){
-  pickedAv=pickedAv||state.hero.avatar;
-  /* preserve a half-typed name across in-modal re-renders (avatar taps etc.) */
-  var keepN=$('#chName')?$('#chName').value:state.hero.name;
+/* ---------- the Character sheet's picks ----------
+   pickedAv (shared with onboarding) and charFrame hold the avatar and frame
+   being tried; charName the typed name. openCharacter() starts them from the
+   saved hero; openCharacter(true) is a redraw that keeps them (a theme tap).
+   Save writes all three; Cancel, Esc or a tap outside drops them. */
+var charFrame='', charName='';
+function charAvHtml(){
+  var h=state.hero, fr=charFrame?RPG.frameById(charFrame):null;
+  return avFrame({frame:fr?charFrame:null,downed:h.downed},16,
+    '<div class="heroav"'+(fr?' style="border-color:'+fr.color+'"':'')+'>'+avHtml(pickedAv||h.avatar)+'</div>');
+}
+function charDirty(){
+  var h=state.hero;
+  return (pickedAv||h.avatar)!==h.avatar || (charFrame||'')!==(h.frame||'') || (charName.trim()&&charName.trim()!==h.name);
+}
+function charStateTxt(){ return charDirty()?'Preview. Save to keep it':''; }
+/* redraw only what a pick changes, in place: the banner, the picker's
+   highlight, the frame row and the preview line. Redrawing the whole sheet
+   would jump it back to the top on a phone. Focus goes back to the button
+   that is now picked, for keyboard users. */
+function charPreviewAv(){ charPreview('av'); }
+function charPreview(what){
+  var a=$('#charAv'); if(a) a.innerHTML=charAvHtml();
+  var n=$('#charName'); if(n) n.textContent=charName.trim()||state.hero.name;
+  var st=$('#charState'); if(st) st.textContent=charStateTxt();
+  if(what==='av'){ var p=$('#charPick'); if(p){ p.innerHTML=avPickerHtml('charPreviewAv'); var on=p.querySelector('button.on'); if(on&&on.focus){ try{ on.focus(); }catch(e){} } } }
+  if(what==='frame'){ var f=$('#charFrames'); if(f){ f.innerHTML=frameChips(); var fo=f.querySelector('button.on'); if(fo&&fo.focus){ try{ fo.focus(); }catch(e){} } } }
+}
+function openCharacter(keep){
+  if(!keep){ pickedAv=state.hero.avatar; charFrame=state.hero.frame||''; charName=state.hero.name; }
+  else if($('#chName')) charName=$('#chName').value;   // a half-typed name survives a theme tap
   var m=$('#modal'); m.className='modal show';
-  m.innerHTML='<div class="box"><h2>🧝 CHARACTER</h2>'+
+  m.innerHTML='<div class="box charsheet"><h2>🧝 CHARACTER</h2>'+
     heroSheetTop()+
-    '<div class="flabel">Avatar</div>'+avPickerHtml('openCharacter')+
-    '<div class="flabel">Name</div><input id="chName" maxlength="24" value="'+esc(keepN)+'">'+
-    '<div class="hint">Your title comes from your best achievement and changes by itself as you earn better ones.</div>'+
+    '<div class="flabel">Avatar</div><div id="charPick">'+avPickerHtml('charPreviewAv')+'</div>'+
+    '<div class="flabel">Name</div><input id="chName" maxlength="24" value="'+esc(charName)+'" oninput="charName=this.value;charPreview()">'+
     '<div class="flabel">Theme</div><div class="themes">'+Object.keys(THEMES).map(function(k){
       var t=THEMES[k];
       return '<button class="'+(state.settings.theme===k?'on':'')+'" title="'+t.name+'" style="background:'+t.panel+'" onclick="setTheme(\''+k+'\')"><i style="background:'+t.accent+'"></i></button>';
     }).join('')+'</div>'+
-    frameChips()+
+    '<div id="charFrames">'+frameChips()+'</div>'+
     boonChips()+
     (RPG.ascendReady(state)?'<div class="ascendbox"><b>♻️ Ready to ascend</b><span>You’re Lv.'+state.hero.level+' - start a new season for a permanent boon.</span><button class="btn ascend" onclick="closeModal();openAscend()">Ascend to Season '+((state.hero.ascension||0)+1)+' ▶</button></div>':'')+
     '<div class="setrow" style="margin-top:14px"><button class="btn go" onclick="saveCharacter()">Save</button>'+
@@ -4331,12 +4661,13 @@ function frameChips(){
   var owned=(state.cosmetics&&state.cosmetics.frames)||[];
   if(!owned.length) return '<div class="flabel">Avatar frame</div><div class="hint">Win glowing avatar frames as rare loot from daily chests.</div>';
   return '<div class="flabel">Avatar frame</div><div class="framepick">'+
-    '<button class="'+(!state.hero.frame?'on':'')+'" onclick="setFrame(\'\')">none</button>'+
+    '<button class="'+(!charFrame?'on':'')+'" aria-pressed="'+!charFrame+'" onclick="setFrame(\'\')">none</button>'+
     owned.map(function(id){ var f=RPG.frameById(id); if(!f) return '';
-      return '<button class="'+(state.hero.frame===id?'on':'')+'" style="border-color:'+f.color+';box-shadow:0 0 8px '+f.glow+'" onclick="setFrame(\''+id+'\')">'+esc(f.name)+'</button>';
+      return '<button class="frsw'+(charFrame===id?' on':'')+'" aria-pressed="'+(charFrame===id)+'" style="--fc:'+f.color+';--fg:'+f.glow+'" onclick="setFrame(\''+id+'\')">'+esc(f.name)+'</button>';
     }).join('')+'</div>';
 }
-function setFrame(id){ state.hero.frame=id; persist(); renderHUD(); openCharacter(); }
+/* try a frame on in the banner; Save equips it (saveCharacter) */
+function setFrame(id){ charFrame=id||''; charPreview('frame'); }
 function boonChips(){
   var b=(state.hero.boons)||{}; var keys=Object.keys(b).filter(function(k){return b[k]>0;});
   if(!keys.length) return '';
@@ -4406,11 +4737,14 @@ function ascendScreen(r){
     primary:{label:'Begin',act:'closeOverlay()'}
   });
 }
-function setTheme(k){ state.settings.theme=k; persist(); applyTheme(); openCharacter(); }
+function setTheme(k){ state.settings.theme=k; persist(); applyTheme(); openCharacter(true); }
 function saveCharacter(){
   var n=$('#chName').value.trim(); if(n) state.hero.name=n;
   state.hero.avatar=pickedAv||state.hero.avatar;
-  pickedAv=null;
+  /* only a frame this hero owns (or none) is ever equipped */
+  var owned=(state.cosmetics&&state.cosmetics.frames)||[];
+  state.hero.frame=(charFrame&&owned.indexOf(charFrame)>=0)?charFrame:(charFrame?state.hero.frame:'');
+  pickedAv=null; charFrame=''; charName='';
   persist(); closeModal(); render();
 }
 
@@ -4690,7 +5024,7 @@ function shareRecap(){
   ctx.fillText('S C A L E   M Y   L I F E',540,120);
   ctx.fillStyle=C.muted; ctx.font='500 30px "IBM Plex Mono", monospace';
   var d0=new Date(w.days[0]+'T00:00:00'), d1=new Date(w.days[6]+'T00:00:00');
-  ctx.fillText(d0.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' - '+d1.toLocaleDateString(undefined,{month:'short',day:'numeric'}),540,168);
+  ctx.fillText(d0.toLocaleDateString('en-US',{month:'short',day:'numeric'})+' - '+d1.toLocaleDateString('en-US',{month:'short',day:'numeric'}),540,168);
   // avatar + name
   /* the hero as pixel tiles, painted straight onto the canvas (art.js) */
   if(window.PX){
@@ -5217,11 +5551,12 @@ function editQuestModal(id){
   var m=$('#modal'); m.className='modal show';
   m.innerHTML='<div class="box"><h2>✎ EDIT QUEST</h2>'+
     '<div class="flabel">Title</div><input id="eqTitle" maxlength="80" value="'+esc(q.title)+'">'+
-    '<div class="flabel">Difficulty</div><select id="eqDiff">'+['easy','normal','hard','epic'].map(function(dd){return '<option value="'+dd+'"'+(q.diff===dd?' selected':'')+'>'+RPG.DIFF[dd].label+' · '+RPG.DIFF[dd].xp+'xp/'+RPG.DIFF[dd].coins+'💰</option>';}).join('')+'</select>'+
+    '<div class="flabel">Difficulty</div><select id="eqDiff">'+['easy','normal','hard','epic'].map(function(dd){return '<option value="'+dd+'"'+(q.diff===dd?' selected':'')+'>'+RPG.DIFF[dd].label+' · '+RPG.DIFF[dd].xp+' XP, '+RPG.DIFF[dd].coins+' coins</option>';   /* words, not 💰: the emoji swap leaves option text without it, which read "25xp/12" */}).join('')+'</select>'+
     '<div class="flabel">Life area</div><select id="eqSkill">'+skillOptions(q.skillId)+'</select>'+
     (q.recurring
       ? '<div class="flabel">Repeat on <span class="hint">(none = every day)</span></div><div class="daysrow" id="editDaysRow">'+DOW.map(function(dn,idx){var on=editDays.indexOf(idx)>=0; return '<button type="button" class="dow'+(on?' on':'')+'" aria-pressed="'+on+'" aria-label="'+dn+'" onclick="toggleEditDow('+idx+')">'+dn[0]+'</button>';}).join('')+'</div>'
       : '<div class="flabel">Due date</div><input type="date" id="eqDue" value="'+esc(q.due||'')+'">')+
+    (q.main?'<div class="flabel">Phase</div>'+phaseField('eqPhase',q.main,q.phase||'','')+'<div class="hint">Empty puts the step under Ungrouped.</div>':'')+
     '<div class="setrow" style="margin-top:14px"><button class="btn go" onclick="saveEditQuest(\''+id+'\')">Save</button>'+
     '<button class="btn" onclick="closeModal()">Cancel</button></div></div>';
   $('#eqTitle').focus();
@@ -5230,6 +5565,7 @@ function saveEditQuest(id){
   var q=state.quests.find(function(x){return x.id===id;}); if(!q) return;
   var o={title:$('#eqTitle').value,diff:$('#eqDiff').value,skillId:$('#eqSkill').value||null};
   if(q.recurring) o.days=editDays.slice(); else if($('#eqDue')) o.due=$('#eqDue').value||null;
+  if(q.main && $('#eqPhase')) o.phase=$('#eqPhase').value;
   A.editQuest(state,id,o); persist(); closeModal(); render();
   toast('<span class="p">✎ Quest updated</span>');
 }
@@ -5239,12 +5575,14 @@ function editGoalModal(id){
   m.innerHTML='<div class="box"><h2>✎ EDIT MAIN QUEST</h2>'+
     '<div class="flabel">Title</div><input id="egTitle" maxlength="80" value="'+esc(g.title)+'">'+
     '<div class="flabel">Why it matters</div><input id="egNote" maxlength="120" value="'+esc(g.note||'')+'">'+
+    '<div class="flabel">Deadline</div><input type="date" id="egDue" value="'+esc(g.due||'')+'" aria-label="Deadline (optional)">'+
+    '<div class="hint">The date the whole main quest is due. Empty means none.</div>'+
     '<div class="setrow" style="margin-top:14px"><button class="btn go" onclick="saveEditGoal(\''+id+'\')">Save</button>'+
     '<button class="btn" onclick="closeModal()">Cancel</button></div></div>';
   $('#egTitle').focus();
 }
 function saveEditGoal(id){
-  A.editGoal(state,id,{title:$('#egTitle').value,note:$('#egNote').value});
+  A.editGoal(state,id,{title:$('#egTitle').value,note:$('#egNote').value,due:($('#egDue')||{}).value||null});
   persist(); closeModal(); render(); toast('<span class="p">✎ Main quest updated</span>');
 }
 function editHabitModal(id){
@@ -5839,7 +6177,7 @@ var CAP_DIFFS=['easy','normal','hard','epic'];
 /* lines: tasks already added with Enter (or the Add button); text: what is
    still in the box; pick: the chip whose option list is open, {key,what};
    note: the "pack added" line, {pi,n,name} */
-function capFresh(){ return {text:'',lines:[],over:{},packs:[],packForm:null,items:[],rec:null,base:'',seen:{},pick:null,note:null,editing:null}; }
+function capFresh(){ return {text:'',lines:[],over:{},packs:[],packForm:null,items:[],rec:null,base:'',seen:{},pick:null,note:null,editing:null,folder:'',fpick:false}; }
 /* Calm has no monsters, so a "stop doomscrolling" is offered as a plain quest
    instead. Reads the wizard's pick when there is no hero yet. */
 function capCalm(){ return state ? state.settings.intensity==='calm' : (ob.intensity==='calm'); }
@@ -5954,7 +6292,7 @@ function capCur(what,it,sk){ return what==='kind'?it.kind:what==='diff'?it.diff:
 function capPickOpen(i,what){
   var it=cap&&cap.items[i]; if(!it) return;
   cap.pick=(cap.pick&&cap.pick.key===it.key&&cap.pick.what===what)?null:{key:it.key,what:what};
-  capRender();
+  cap.fpick=false; capRender();
   var first=document.querySelector('#capList [data-i="'+i+'"] .cappick button.on')||document.querySelector('#capList [data-i="'+i+'"] .cappick button');
   if(first&&first.focus){ try{ first.focus(); }catch(e){} } else capRefocus(i,what);
 }
@@ -5989,10 +6327,60 @@ function capRender(){
   if(note) note.innerHTML=cap.note?'<div class="capnote">'+svgIcon('check','sm')+'<span><b>'+esc(cap.note.name)+'</b> added: '+cap.note.n+' item'+(cap.note.n===1?'':'s')+' in your list below.</span>'+
     '<button type="button" class="btn ghost small" onclick="capSeePack()">See them</button></div>':'';
   var n=cap.items.filter(function(it){return !it.off;}).length;
+  capFileDraw();
+  var f=capFolder(), nf=capFileable().length, go='Nothing to add yet';
+  if(n) go=(f&&nf)?(nf===n?'Add '+n+' to '+esc(capShort(f.name)):'Add '+n+' ('+nf+' in '+esc(capShort(f.name))+')'):'Add '+n+' to my board';
   var foot=$('#capFoot');
-  if(foot) foot.innerHTML='<button class="btn go wide" id="capGo"'+(n?'':' disabled')+' onclick="capAdd()">'+(n?'Add '+n+' to my board':'Nothing to add yet')+'</button>';
+  if(foot) foot.innerHTML='<button class="btn go wide" id="capGo"'+(n?'':' disabled')+' onclick="capAdd()">'+go+'</button>';
   var cnt=$('#capCount'); if(cnt) cnt.textContent=n?n+' on the list':'';
   if(!state && $('#obStarter')) obStarterRender();
+}
+/* ---- File in: one folder for everything added from the sheet ----
+   Main quests, side quests and dailies can sit in a folder; habits and
+   monsters cannot (they live on the Habits tab), so the control only appears
+   when a folder exists and at least one card on the list can be filed. The
+   choice is made once for the whole list rather than per card: what is
+   captured in one go usually belongs together, and a single quest can still
+   be moved later from its ⋯ menu. The folder is picked by its position in
+   state.folders (capFileSet), so no name or id is ever written into an
+   onclick. capAdd stamps it on each card; RPG addCaptured files it. */
+function capFolder(){
+  if(!cap||!cap.folder||!state) return null;
+  return (state.folders||[]).find(function(f){ return f.id===cap.folder; })||null;
+}
+function capFileable(){
+  return cap ? cap.items.filter(function(it){ return !it.off && (it.kind==='main'||it.kind==='side'||it.kind==='daily'); }) : [];
+}
+/* a long folder name would push the Add button onto two lines */
+function capShort(name){ return name.length>18 ? name.slice(0,17)+'…' : name; }
+function capFileDraw(){
+  var box=$('#capFile'), pick=$('#capFilePick'); if(!box) return;
+  var fs=(state&&state.folders)||[];
+  if(!fs.length || !capFileable().length){ box.innerHTML=''; if(pick) pick.innerHTML=''; cap.fpick=false; return; }
+  var f=capFolder();
+  box.innerHTML='<span class="capfile"><span>File in</span>'+
+    '<button type="button" class="capchip'+(f?' fold':'')+(cap.fpick?' open':'')+'" id="capFileChip" aria-expanded="'+cap.fpick+'" '+
+      'aria-label="Folder: '+(f?esc(f.name):'none')+'. Tap to choose" onclick="capFileOpen()">'+
+      svgIcon('folder','sm')+'<span class="fn">'+(f?esc(f.name):'No folder')+'</span>'+svgIcon('chevron-down','sm')+'</button></span>';
+  if(pick) pick.innerHTML=cap.fpick
+    ? '<div class="cappick capfpick" role="group" aria-label="File in">'+
+        '<button type="button" class="'+(f?'':'on')+'" aria-pressed="'+!f+'" onclick="capFileSet(-1)">No folder</button>'+
+        fs.map(function(x,j){ var on=!!f&&f.id===x.id;
+          return '<button type="button" class="'+(on?'on':'')+'" aria-pressed="'+on+'" onclick="capFileSet('+j+')">'+svgIcon('folder','sm')+esc(x.name)+'</button>'; }).join('')+
+      '</div>'
+    : '';
+}
+function capFileOpen(){
+  if(!cap) return;
+  cap.fpick=!cap.fpick; cap.pick=null; capRender();
+  var first=document.querySelector('#capFilePick button.on')||document.querySelector('#capFileChip');
+  if(first&&first.focus){ try{ first.focus(); }catch(e){} }
+}
+function capFileSet(j){
+  if(!cap) return;
+  var f=(state&&state.folders||[])[j];
+  cap.folder=f?f.id:''; cap.fpick=false; capRender();
+  var c=$('#capFileChip'); if(c&&c.focus){ try{ c.focus(); }catch(e){} }
 }
 function capRefocus(i,what){
   var el=document.querySelector('#capList [data-i="'+i+'"] [data-w="'+what+'"]');
@@ -6241,7 +6629,7 @@ function capBody(where){
     }).join('')+'</div>'+
     '<div id="capPackForm"></div><div id="capNote" aria-live="polite"></div>'+
     /* the wizard draws the count and the list itself, in its right-hand column */
-    (where==='wizard'?'':'<div class="capmeta"><span id="capCount" aria-live="polite"></span></div><div id="capList" class="caplist"></div>')+
+    (where==='wizard'?'':'<div class="capmeta"><span id="capCount" aria-live="polite"></span><span id="capFile"></span></div><div id="capFilePick"></div><div id="capList" class="caplist"></div>')+
     (sheet?'<div id="capFoot" class="capfoot"></div>':'');
 }
 function openCapture(){
@@ -6258,24 +6646,29 @@ function openCapture(){
   var ta=$('#capText'); if(fine&&ta){ try{ ta.focus(); }catch(e){} }
 }
 function capClose(){ capStop(); cap=null; closeModal(); }
-function capSummary(out){
+function capSummary(out,f){
   function n(c,one,many){ return c?c+' '+(c===1?one:many):''; }
   var bits=[n(out.main,'main quest','main quests')+(out.main&&out.steps?' ('+out.steps+' steps)':''),
     n(out.side,'side quest','side quests'), n(out.daily,'daily','dailies'),
     n(out.habit,'habit','habits'), n(out.monster,'monster','monsters')].filter(function(b){return !!b;});
   if(!out.total) return '<span class="h">Those were already on the board</span>';
-  return '<span class="p">On the board: '+bits.join(', ')+'</span>'+(out.skipped?' <span class="hint" style="display:inline">('+out.skipped+' already there)</span>':'');
+  /* one wrapping span: a toast lays its top-level pieces out side by side,
+     so a second loose span became a narrow column of its own */
+  return '<span><span class="p">On the board: '+bits.join(', ')+(out.filed&&f?'. Filed in “'+esc(f.name)+'”':'')+'</span>'+(out.skipped?' <span class="hint" style="display:inline">('+out.skipped+' already there)</span>':'')+'</span>';
 }
 function capAdd(){
   if(!cap||!state) return;
   if(cap.packForm) capPackAdd();   // an open pack form counts, as in the wizard (obKeepPack)
   var items=cap.items.filter(function(it){return !it.off;});
   if(!items.length) return;
+  var f=capFolder();
+  if(f) items.forEach(function(it){ it.folder=f.id; });   // habits and monsters ignore it (RPG addCaptured)
   var out=A.addCaptured(state, items);
+  if(f&&out.filed) A.toggleFolder(state,f.id,true);   // unfolded on Quests, so the new rows are in sight
   capStop(); cap=null;
   gmFlash(out.ids);
   persist(); closeModal(); render();
-  toast('🦉 '+capSummary(out));
+  toast('🦉 '+capSummary(out,f));
   if(out.total) SND.ach();
   afterAction();
 }
@@ -6527,15 +6920,9 @@ function ladderPanel(){
   }).join('');
   return '<div class="panel ladder"><h3>What opens as you climb</h3>'+rows+'</div>';
 }
-/* Sage names the week ("The Steady Climb") in one bold line over the review.
-   The chronicle's sentences (days active, XP, focus, best day) stay out: the
-   rings and charts on this screen already show every one of those numbers.
-   RPG.chronicle still writes them, so a test or a future screen can use them. */
-function chroniclePanel(){
-  var c=RPG.chronicle(state);
-  if(!c.days) return '';   // a week with nothing in it needs no name (a new hero's first day)
-  return '<div class="chron"><div class="cht"><span aria-hidden="true">🦉</span> '+esc(c.title)+'</div></div>';
-}
+/* The week's named title ("The Steady Climb") is no longer drawn on Progress:
+   above a single tip it read as a section of its own. RPG.chronicle still
+   writes the title and its sentences, so a future screen can use them. */
 /* Sage's pick for the weekly boss, shown on the empty boss strip */
 function bossPick(){
   var p=RPG.suggestBoss(state); if(!p) return '';

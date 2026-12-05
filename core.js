@@ -737,7 +737,10 @@
   /* iCalendar export: quests with due dates -> events at 09:00 with an alert.
      Importable into Apple Calendar / Google Calendar. */
   function buildICS(state) {
-    var qs = state.quests.filter(function (q) { return q.due && !(q.doneOn && !q.recurring); });
+    var qs = state.quests.filter(function (q) { return q.due && !(q.doneOn && !q.recurring); })
+      .map(function (q) { return { id: q.id, title: q.title, due: q.due, mark: '⚔ ' }; })
+      .concat((state.goals || []).filter(function (g) { return g.due && !g.doneOn; })   // main quest deadlines too
+        .map(function (g) { return { id: g.id, title: g.title, due: g.due, mark: '🏆 ' }; }));
     if (!qs.length) return null;
     function escIcs(t) { return String(t).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\n/g, '\\n'); }
     var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ScaleMyLife//EN', 'CALSCALE:GREGORIAN'];
@@ -748,7 +751,7 @@
         'DTSTAMP:' + d + 'T080000',
         'DTSTART:' + d + 'T090000',
         'DTEND:' + d + 'T093000',
-        'SUMMARY:' + escIcs('⚔ ' + q.title + ' (ScaleMyLife)'),
+        'SUMMARY:' + escIcs(q.mark + q.title + ' (ScaleMyLife)'),
         'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + escIcs(q.title), 'TRIGGER:-PT0M', 'END:VALARM',
         'END:VEVENT');
     });
@@ -1168,7 +1171,7 @@
   function weekStats(state) {
     var days = [];
     for (var i = 6; i >= 0; i--) { var d = new Date(); d.setDate(d.getDate() - i); days.push(todayKey(d)); }
-    var per = {}, tot = { xp: 0, earned: 0, spent: 0, quests: 0, habits: 0, slips: 0, focusMin: 0 };
+    var per = {}, tot = { xp: 0, earned: 0, spent: 0, bought: 0, quests: 0, habits: 0, slips: 0, focusMin: 0 };
     days.forEach(function (d) { per[d] = { xp: 0 }; });
     state.log.forEach(function (e) {
       if (!per[e.day]) return;
@@ -1176,6 +1179,9 @@
       tot.xp += e.xp || 0;
       if (e.coins > 0) tot.earned += e.coins;
       if (e.coins < 0) tot.spent += -e.coins;
+      /* every purchase (actions.buy) logs "Bought: ...", the same event that
+         counts counters.purchases, so the week and all-time agree */
+      if (typeof e.text === 'string' && e.text.indexOf('Bought: ') === 0) tot.bought++;
       if (e.icon === '⚔️') tot.quests++;
       if (e.icon === '🌱') tot.habits++;
       if (e.icon === '👾') tot.slips++;
@@ -1187,6 +1193,23 @@
       return { day: d, emoji: m ? m.emoji : '·' };
     });
     return { days: days, per: per, tot: tot, moods: moods };
+  }
+
+  /* The open board by kind, a snapshot (no history needed): one-off side
+     quests, steps toward a main quest that is still open, and dailies.
+     Returns { side, steps, daily, total }. */
+  function questMix(state) {
+    var openGoal = {};
+    (state.goals || []).forEach(function (g) { if (!g.doneOn) openGoal[g.id] = true; });
+    var out = { side: 0, steps: 0, daily: 0, total: 0 };
+    (state.quests || []).forEach(function (q) {
+      if (q.recurring) out.daily++;
+      else if (q.doneOn) return;
+      else if (q.main) { if (openGoal[q.main]) out.steps++; else return; }
+      else out.side++;
+      out.total++;
+    });
+    return out;
   }
 
   /* is a recurring quest scheduled to run on this weekday?  null/[] days = every day */
@@ -1352,6 +1375,30 @@
     list.sort(function (a, b) { return (b.month - a.month) || (b.week - a.week); });
     return { goals: goals, folders: folders, list: list, weekStart: wkStart };
   }
+  /* Today's focus blocks: WHEN you worked, not only how much. Read-only, from
+     the log: every line that paid focus minutes (e.min > 0, written by
+     payFocus) on the given day. A line is written the moment a session is
+     paid, so its timestamp (e.t) is when the block ended and the start is
+     that minus its minutes. A paused session therefore shows as one solid
+     block ending when it was collected, which is close enough for a day view.
+     Returns [{ start, end (ms timestamps), min, skillId, label }] sorted by
+     start. label is the session's own label, else the quest or main quest
+     it was for, else ''. A line with no usable timestamp is skipped. */
+  function focusBlocks(state, now) {
+    var day = todayKey(now || new Date()), out = [];
+    var qById = {}, gById = {};
+    (state.quests || []).forEach(function (q) { qById[q.id] = q; });
+    (state.goals || []).forEach(function (g) { gById[g.id] = g; });
+    (state.log || []).forEach(function (e) {
+      if (!e || e.day !== day || !(e.min > 0)) return;
+      var end = Date.parse(e.t);
+      if (!isFinite(end)) return;
+      var label = e.label || (e.quest && qById[e.quest] && qById[e.quest].title) || (e.goal && gById[e.goal] && gById[e.goal].title) || '';
+      out.push({ start: end - e.min * 60000, end: end, min: e.min, skillId: e.sk || null, label: label });
+    });
+    out.sort(function (a, b) { return (a.start - b.start) || (a.end - b.end); });
+    return out;
+  }
   function focusByDay(state, span) {
     span = span || 7;
     var days = [], per = {}, used = {};
@@ -1423,6 +1470,42 @@
         var lq = avg(lo.map(function (k) { return m.per[k].quests; }));
         if (hq - lq >= 0.5) findings.push({ icon: '⚔️', kind: 'quests',
           text: 'You clear ' + hq.toFixed(1) + ' quests on good days vs ' + lq.toFixed(1) + ' on low ones.' });
+      }
+      /* Energy map: WHEN focus happens on best-mood days (mood 4-5), from the
+         same session times as Today's focus (focusBlocks). Each session's
+         minutes are spread over the clock hours they covered, and the two
+         hours holding the most are the window. Said only when there are two
+         good days with focus, an hour of it, and that window holds at least
+         40% of it (spread-out focus has no window to name). If low days
+         (mood 1-2) peak at least two hours away, that is said too.
+         `hours` and `loHours` carry the windows so the app can print them in
+         the device's 12 or 24 hour clock; `text` is the 24-hour fallback. */
+      var energy = function (days) {
+        var byHour = [], total = 0, withFocus = 0;
+        for (var hh = 0; hh < 24; hh++) byHour.push(0);
+        days.forEach(function (k) {
+          var bl = focusBlocks(state, new Date(k + 'T12:00:00')), any = false;
+          bl.forEach(function (b) {
+            for (var t = b.start; t < b.end; t += 60000) {
+              var dt = new Date(t);
+              if (todayKey(dt) !== k) continue;   // the part of a session before midnight belongs to the day before
+              byHour[dt.getHours()]++; total++; any = true;
+            }
+          });
+          if (any) withFocus++;
+        });
+        var best = -1, bestMin = 0;
+        for (var a = 0; a < 23; a++) { var v = byHour[a] + byHour[a + 1]; if (v > bestMin) { bestMin = v; best = a; } }
+        return { days: withFocus, total: total, start: best, share: total ? bestMin / total : 0 };
+      };
+      var eh = energy(hi);
+      if (eh.days >= 2 && eh.total >= 60 && eh.share >= 0.4) {
+        var el = energy(lo), loHours = null;
+        if (el.days >= 2 && el.total >= 60 && el.share >= 0.4 && Math.abs(el.start - eh.start) >= 2) loHours = [el.start, el.start + 2];
+        var hm = function (x) { return x + ':00'; };
+        findings.push({ icon: '⏰', kind: 'energy', hours: [eh.start, eh.start + 2], loHours: loHours,
+          text: 'On your best-mood days, most of your focus happens between ' + hm(eh.start) + ' and ' + hm(eh.start + 2) + '.' +
+            (loHours ? ' On low days it shifts to ' + hm(loHours[0]) + ' to ' + hm(loHours[1]) + '.' : '') });
       }
       /* slips vs mood */
       var hiSlips = avg(hi.map(function (k) { return m.per[k].slips; }));
@@ -1623,10 +1706,10 @@
      so the UI can stay quiet instead of offering "A quiet day." */
   function debrief(state, now) {
     now = now || new Date();
-    var today = todayKey(now), quests = 0, habits = 0, min = 0, xp = 0, slips = 0, best = null, bestXp = -1;
+    var today = todayKey(now), quests = 0, habits = 0, min = 0, sessions = 0, xp = 0, slips = 0, best = null, bestXp = -1;
     (state.log || []).forEach(function (e) {
       if (e.day !== today) return;
-      xp += e.xp || 0; min += e.min || 0;
+      xp += e.xp || 0; min += e.min || 0; if (e.min > 0) sessions++;
       if (e.icon === '⚔️') { quests++; if ((e.xp || 0) > bestXp) { bestXp = e.xp || 0; best = String(e.text || '').replace('Quest cleared: ', ''); } }
       if (e.icon === '🌱') habits++;
       if (e.icon === '👾') slips++;
@@ -1634,7 +1717,10 @@
     var parts = [];
     if (quests) parts.push('Cleared ' + quests + ' quest' + (quests === 1 ? '' : 's'));
     if (habits) parts.push((parts.length ? 'kept ' : 'Kept ') + habits + ' habit' + (habits === 1 ? '' : 's'));
-    if (min) parts.push((min >= 60 ? Math.floor(min / 60) + 'h ' + (min % 60 ? (min % 60) + 'm' : '') : min + ' min').trim() + ' of focus');
+    /* focus as the number of sessions, not the minutes: Today already shows
+       the day's focus time right under the greeting, and this line lands in
+       the journal card at the foot of the same screen */
+    if (sessions) parts.push((parts.length ? 'did ' : 'Did ') + sessions + ' focus session' + (sessions === 1 ? '' : 's'));
     var line = parts.length ? parts.join(', ') + '.' : 'A quiet day.';
     if (best && quests > 1) line += ' Biggest win: ' + best + '.';
     var st = actions.planStatus(state, now);
@@ -1779,6 +1865,8 @@
         main: o.main || null, doneOn: null, createdOn: todayKey() };
       var qf = folderOk(state, o.folder);
       if (qf && !q.main) q.folder = qf;   // a step lives in its main quest, never in a folder of its own
+      var ph = q.main ? phaseFor(state, q.main, o.phase) : '';
+      if (ph) q.phase = ph;   // only steps have phases; most have none, and then the field is absent
       state.quests.push(q);
       return q;
     },
@@ -1806,6 +1894,10 @@
       if (o.diff && DIFF[o.diff]) q.diff = o.diff;
       if ('skillId' in o) q.skillId = o.skillId || null;
       if ('due' in o) q.due = o.due || null;
+      if ('phase' in o) {
+        var eph = q.main ? phaseFor(state, q.main, o.phase) : '';
+        if (eph) q.phase = eph; else delete q.phase;   // an empty phase puts the step back in Ungrouped
+      }
       if ('days' in o) {
         var days = null;
         if (q.recurring && Array.isArray(o.days) && o.days.length && o.days.length < 7) {
@@ -1817,8 +1909,12 @@
       return q;
     },
 
+    /* o.due is the main quest's own deadline (an exam, a launch, an
+       application date), separate from its steps' dates. Only a real calendar
+       day is kept (realDay); anything else means no deadline. agenda() lists
+       it next to the step dates, so Deadlines stays one list. */
     addGoal: function (state, o) {
-      var g = { id: uid(), title: o.title.trim(), note: o.note || '', doneOn: null, createdOn: todayKey() };
+      var g = { id: uid(), title: o.title.trim(), note: o.note || '', due: realDay(o.due) ? o.due : null, doneOn: null, createdOn: todayKey() };
       var gf = folderOk(state, o.folder);
       if (gf) g.folder = gf;
       state.goals.push(g);
@@ -1886,7 +1982,17 @@
       var gone = state.goals.find(function (g) { return g.id === id; });
       state.goals = state.goals.filter(function (g) { return g.id !== id; });
       /* the steps become side quests, in the folder their main quest was in */
-      state.quests.forEach(function (q) { if (q.main === id) { q.main = null; if (gone && gone.folder) q.folder = gone.folder; } });
+      state.quests.forEach(function (q) { if (q.main === id) { q.main = null; delete q.phase; if (gone && gone.folder) q.folder = gone.folder; } });
+    },
+
+    /* The phases a main quest's steps use ("Research", "Build"), each once,
+       in the order they first appear among its steps. The goal card draws a
+       heading per phase in this order; an empty list means the card stays
+       flat, exactly as before phases existed. */
+    goalPhases: function (state, goalId) {
+      var out = [];
+      state.quests.forEach(function (q) { if (q.main === goalId && q.phase && out.indexOf(q.phase) < 0) out.push(q.phase); });
+      return out;
     },
 
     editGoal: function (state, id, o) {
@@ -1894,6 +2000,7 @@
       if (!g) return null;
       if (o.title != null && o.title.trim()) g.title = o.title.trim();
       if ('note' in o) g.note = o.note || '';
+      if ('due' in o) g.due = realDay(o.due) ? o.due : null;   // an empty date clears the deadline
       return g;
     },
 
@@ -1930,27 +2037,75 @@
       return streak;
     },
 
+    /* Rolling consistency, shown next to the streak so one missed day is not
+       the whole signal. A daily habit: days kept out of the last 21 (fewer
+       while the habit is younger, counted from the first day it was kept).
+       A weekly habit: weeks its target was met out of the last 8 (the same
+       weekCount as weekStreak), where the week in progress only counts once
+       its target is met, so an unfinished Tuesday is never a miss. Returns
+       { unit: 'days'|'weeks', kept, of } or null while there is too little
+       history to say anything (under 3 days, or under 2 weeks). */
+    habitConsistency: function (h, now) {
+      if (!h || h.type !== 'good') return null;
+      var hist = (h.history || []).filter(function (k) { return typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k); }).sort();
+      if (!hist.length) return null;
+      now = now || new Date();
+      var today = todayKey(now), DAY = 86400000;
+      var age = Math.round((new Date(today + 'T00:00:00') - new Date(hist[0] + 'T00:00:00')) / DAY) + 1;
+      if ((h.target || 7) >= 7) {
+        var span = Math.min(21, age);
+        if (span < 3) return null;
+        var inWin = {};
+        for (var i = 0; i < span; i++) { var d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() - i); inWin[todayKey(d)] = true; }
+        var kept = 0, seen = {};
+        hist.forEach(function (k) { if (inWin[k] && !seen[k]) { seen[k] = true; kept++; } });
+        return { unit: 'days', kept: kept, of: span };
+      }
+      var ws0 = actions.weekStart(today), firstWs = actions.weekStart(hist[0]);
+      var weeks = Math.round((new Date(ws0 + 'T00:00:00') - new Date(firstWs + 'T00:00:00')) / (7 * DAY)) + 1;
+      var wspan = Math.min(8, weeks), met = 0, of = 0;
+      for (var w = 0; w < wspan; w++) {
+        var wd = new Date(ws0 + 'T00:00:00'); wd.setDate(wd.getDate() - 7 * w);
+        var hit = actions.weekCount(h, todayKey(wd)) >= h.target;
+        if (w === 0 && !hit) continue;   // this week is still running
+        of++; if (hit) met++;
+      }
+      return of >= 2 ? { unit: 'weeks', kept: met, of: of } : null;
+    },
+
     /* upgrade a side quest into a main quest */
     promoteQuest: function (state, id) {
       var q = state.quests.find(function (x) { return x.id === id; });
       if (!q || q.recurring || q.doneOn) return null;
-      var g = { id: uid(), title: q.title, note: '', doneOn: null, createdOn: todayKey() };
-      if (q.folder) g.folder = q.folder;   // promoted, it stays in its folder
+      var g = { id: uid(), title: q.title, note: '', due: q.due || null, doneOn: null, createdOn: todayKey() };
+      if (q.folder) g.folder = q.folder;   // promoted, it stays in its folder (and keeps its date as the deadline)
       state.goals.push(g);
       state.quests = state.quests.filter(function (x) { return x.id !== id; });
       addLog(state, '⬆️', 'Side quest promoted to MAIN QUEST: ' + q.title);
       return g;
     },
 
-    /* deadline agenda: due quests grouped by urgency */
+    /* Deadline agenda: everything with a date that is still open, by urgency.
+       Side quests, main-quest steps AND main quests with their own deadline
+       are one list, so Deadlines, the Today strip and Sage read one source.
+       Each entry is { q, goal, days, bucket }: q is the quest, or the main
+       quest when goal is true (both have .id, .title and .due, so most code
+       reads them the same way; completing one is doQuest vs doGoal). On the
+       same day a main quest comes after its steps: the deadline closes the day. */
     agenda: function (state) {
       var today = todayKey();
-      var qs = state.quests.filter(function (q) { return q.due && !q.recurring && !q.doneOn; })
-        .sort(function (a, b) { return a.due < b.due ? -1 : 1; });
-      return qs.map(function (q) {
-        var days = Math.round((new Date(q.due + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+      var list = state.quests.filter(function (q) { return q.due && !q.recurring && !q.doneOn; })
+        .map(function (q) { return { q: q, goal: false }; })
+        .concat(state.goals.filter(function (g) { return g.due && !g.doneOn; })
+          .map(function (g) { return { q: g, goal: true }; }));
+      list.sort(function (a, b) {
+        if (a.q.due !== b.q.due) return a.q.due < b.q.due ? -1 : 1;
+        return (a.goal ? 1 : 0) - (b.goal ? 1 : 0);
+      });
+      return list.map(function (e) {
+        var days = Math.round((new Date(e.q.due + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
         var bucket = days < 0 ? 'overdue' : days === 0 ? 'today' : days <= 7 ? 'week' : 'later';
-        return { q: q, days: days, bucket: bucket };
+        return { q: e.q, goal: e.goal, days: days, bucket: bucket };
       });
     },
 
@@ -2198,6 +2353,9 @@
       var v = Math.round(Number(min));
       if (!isFinite(v) || v < 0 || v > 600) return null;
       state.settings.focusGoal = v;
+      /* the player chose it: Progress may now show it as THEIR goal (the
+         default 60 alone never counts as one) */
+      state.settings.focusGoalSet = true;
       return v;
     },
 
@@ -2455,8 +2613,13 @@
       });
       return n;
     },
+    /* Each item may carry .folder (a folder id). A main quest, side quest or
+       daily goes into that folder; a main quest's steps live inside it, and
+       habits and monsters never sit in folders, so they ignore it. addGoal
+       and addQuest check the id (folderOk), so an id that is not in this save
+       simply files nothing. out.filed counts what landed in a folder. */
     addCaptured: function (state, items) {
-      var out = { side: 0, daily: 0, habit: 0, main: 0, monster: 0, steps: 0, skipped: 0, total: 0, ids: [] };
+      var out = { side: 0, daily: 0, habit: 0, main: 0, monster: 0, steps: 0, skipped: 0, total: 0, filed: 0, ids: [] };
       (items || []).forEach(function (it) {
         if (!it || typeof it.title !== 'string' || !it.title.trim()) return;
         var t = pdClip(it.title.replace(/\s+/g, ' ').trim(), PD_MAX_TITLE), low = t.toLowerCase();
@@ -2468,8 +2631,8 @@
           out[it.kind]++; out.ids.push(h.id);
         } else if (it.kind === 'main') {
           if (state.goals.some(function (g) { return !g.doneOn && g.title.toLowerCase() === low; })) { out.skipped++; return; }
-          var g = actions.addGoal(state, { title: t, note: '' });
-          out.main++; out.ids.push(g.id);
+          var g = actions.addGoal(state, { title: t, note: '', due: it.due || null, folder: it.folder || null });
+          out.main++; out.ids.push(g.id); if (g.folder) out.filed++;
           (it.steps || []).forEach(function (st) {
             if (!st || typeof st.title !== 'string' || !st.title.trim()) return;
             var sq = actions.addQuest(state, { title: pdClip(st.title, PD_MAX_TITLE), diff: st.diff, skillId: skillId, due: st.due || null, main: g.id });
@@ -2478,8 +2641,8 @@
         } else {
           var rec = it.kind === 'daily';
           if (state.quests.some(function (q) { return !!q.recurring === rec && !q.main && (rec || !q.doneOn) && q.title.toLowerCase() === low; })) { out.skipped++; return; }
-          var q = actions.addQuest(state, { title: t, diff: it.diff, skillId: skillId, due: rec ? null : (it.due || null), recurring: rec, days: rec ? it.days : null });
-          out[rec ? 'daily' : 'side']++; out.ids.push(q.id);
+          var q = actions.addQuest(state, { title: t, diff: it.diff, skillId: skillId, due: rec ? null : (it.due || null), recurring: rec, days: rec ? it.days : null, folder: it.folder || null });
+          out[rec ? 'daily' : 'side']++; out.ids.push(q.id); if (q.folder) out.filed++;
         }
       });
       out.total = out.side + out.daily + out.habit + out.main + out.monster;
@@ -2598,6 +2761,23 @@
   var SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
   function safeId(v) { return typeof v === 'string' && SAFE_ID.test(v); }
   var FOLDER_NAME_MAX = 40;
+  /* A step's phase, cleaned: spaces collapsed, at most PHASE_MAX characters,
+     and spelled the way the main quest already spells it, so "build" typed
+     on a new step joins the existing "Build" instead of starting a second
+     phase. '' means no phase. */
+  var PHASE_MAX = 24;
+  function phaseFor(state, goalId, raw) {
+    var t = pdClip(String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim(), PHASE_MAX);
+    if (!t) return '';
+    var low = t.toLowerCase(), hit = '';
+    state.quests.forEach(function (q) { if (!hit && q.main === goalId && q.phase && q.phase.toLowerCase() === low) hit = q.phase; });
+    return hit || t;
+  }
+  /* "2026-12-24" that is a real day: "2026-02-31" would come back from Date
+     as March 3rd and fails the round trip */
+  function realDay(v) {
+    return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && todayKey(new Date(v + 'T00:00:00')) === v;
+  }
   /* a folder id that exists in this save, or null */
   function folderOk(state, id) {
     return (id != null && (state.folders || []).some(function (f) { return f.id === id; })) ? id : null;
@@ -2730,8 +2910,22 @@
     each(s.skills, function (k) { num(k, 'xp', 0); num(k, 'level', 1); });
     each(s.habits, function (h) { num(h, 'streak', 0); num(h, 'slips', 0); });
     each(s.shop, function (it) { num(it, 'price', 10); num(it, 'hp', 0); });
+    each(s.goals, function (g) {
+      if (g.due != null && !isDay(g.due)) g.due = null;   // printed on the card and in Deadlines
+      /* doneOn is printed in the Completed list and the row menu ("Finished
+         Dec 3"). A finished goal stays finished, so a bad value becomes
+         today rather than null, which would reopen it */
+      if (g.doneOn && !isDay(g.doneOn)) g.doneOn = todayKey();
+    });
     each(s.quests, function (q) {
       if (q.due != null && !isDay(q.due)) q.due = null;
+      if (q.doneOn && !isDay(q.doneOn)) q.doneOn = todayKey();   // same rule as goals
+      /* a phase is short text on a step; anything else (a number, an object,
+         a phase on a quest that is not a step) is dropped */
+      if ('phase' in q) {
+        if (typeof q.phase !== 'string' || !q.main || !q.phase.trim()) delete q.phase;
+        else q.phase = pdClip(q.phase.replace(/\s+/g, ' ').trim(), PHASE_MAX);
+      }
       /* the difficulty goes into a CSS class and picks the payout */
       if ('diff' in q && !Object.prototype.hasOwnProperty.call(DIFF, q.diff)) q.diff = 'normal';
     });
@@ -2803,6 +2997,7 @@
     /* the daily focus goal: whole minutes, 0 (off) to 600; anything else, the default */
     if (typeof s.settings.focusGoal !== 'number' || !isFinite(s.settings.focusGoal) || s.settings.focusGoal < 0 || s.settings.focusGoal > 600) s.settings.focusGoal = FOCUS_GOAL_DEFAULT;
     s.settings.focusGoal = Math.round(s.settings.focusGoal);
+    if ('focusGoalSet' in s.settings && typeof s.settings.focusGoalSet !== 'boolean') s.settings.focusGoalSet = !!s.settings.focusGoalSet;
     /* the pickaxe sounds on the running timer (app.js "mine sounds"): off unless turned on */
     if (typeof s.settings.mineSounds !== 'boolean') s.settings.mineSounds = false;
     /* Detailed stats on Progress: off unless switched on in Settings */
@@ -2947,7 +3142,7 @@
     newState: newState, seed: seed, seedPreset: seedPreset, dailyReset: dailyReset, migrate: migrate,
     grant: grant, damage: damage, ascend: ascend, rise: rise, usePotion: usePotion, addLog: addLog,
     checkAchievements: checkAchievements, bestTitle: bestTitle, TITLE_RANK: TITLE_RANK, weekStats: weekStats, weeklyReview: weeklyReview,
-    insights: insights, metricsByDay: metricsByDay, questActiveOn: questActiveOn, focusByDay: focusByDay, focusByProject: focusByProject, mine: mine, MINE_MIN_PER_INGOT: MINE_MIN_PER_INGOT, MINE_PICKS: MINE_PICKS, focusGoal: focusGoal, focusMinOn: focusMinOn, FOCUS_GOALS: FOCUS_GOALS, FOCUS_GOAL_DEFAULT: FOCUS_GOAL_DEFAULT,
+    insights: insights, metricsByDay: metricsByDay, questActiveOn: questActiveOn, focusByDay: focusByDay, focusBlocks: focusBlocks, questMix: questMix, focusByProject: focusByProject, mine: mine, MINE_MIN_PER_INGOT: MINE_MIN_PER_INGOT, MINE_PICKS: MINE_PICKS, focusGoal: focusGoal, focusMinOn: focusMinOn, FOCUS_GOALS: FOCUS_GOALS, FOCUS_GOAL_DEFAULT: FOCUS_GOAL_DEFAULT,
     FOCUS_OVERTIME_MAX_MIN: FOCUS_OVERTIME_MAX_MIN, FOCUS_OVERTIME_STALE_MIN: FOCUS_OVERTIME_STALE_MIN,
     treatTiers: treatTiers, SOLID_DAY_COINS: SOLID_DAY_COINS, REWARD_ICONS: REWARD_ICONS,
     heatmap: heatmap, bossTrophies: bossTrophies, briefing: briefing,

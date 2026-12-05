@@ -188,14 +188,17 @@ setTimeout(async function () {
   ok(!!w.state.sleep[w.RPG.todayKey()], 'sleep logged');
   ok(w.state.hero.hp >= hpJ, 'sleep healed or kept HP');
 
-  console.log('\nAdventure log (in stats tab)');
-  w.go('stats');
+  console.log('\nAdventure log (in stats tab, with Detailed stats)');
+  w.state.settings.detailedStats = false; w.go('stats');
+  ok(d.querySelector('#view .advlog') === null && d.querySelector('#view .xpchart') === null && d.querySelector('#view .focusbars') === null && d.querySelector('#view').textContent.indexOf('Focus by life area') < 0, 'by default Progress has no Adventure log, XP by day or Focus by life area');
+  w.state.settings.detailedStats = true; w.go('stats');
   var logText = d.querySelector('#view').textContent;
   var todayFold = [].filter.call(d.querySelectorAll('#view details.logfold'), function (f) { return f.querySelector('.lfname').textContent === 'Today'; })[0];
   ok(d.querySelector('#view .logweek') !== null && d.querySelector('#view .logweek').textContent.indexOf('This week') >= 0 && todayFold && !todayFold.open, 'log folded by week, with today as one closed line');
   ok(todayFold && /\d+ entr(y|ies)/.test(todayFold.querySelector('.lfmeta').textContent), 'the closed day line says how many entries it holds');
   ok(logText.indexOf('Test the app') >= 0, 'quest completion in adventure log');
   ok(logText.indexOf('Bought') >= 0, 'purchase in adventure log');
+  w.state.settings.detailedStats = false;
 
   console.log('\nSkills & settings');
   w.openSkillModal();
@@ -311,6 +314,7 @@ setTimeout(async function () {
   ok(w.state.habits.some(function (h) { return h.title === 'Instagram before 1 PM'; }), 'monster preset added');
 
   console.log('\nStats tab (v2)');
+  w.state.settings.detailedStats = true;   // XP by day, Focus by life area and the log live behind it
   w.go('stats');
   var sv = d.querySelector('#view').textContent;
   ok(d.querySelector('#view .panel.thisweek h3').textContent.indexOf('Last 7 days') === 0, 'the week panel is titled Last 7 days (the calendar "This week" belongs to Focus by project)');
@@ -346,6 +350,7 @@ setTimeout(async function () {
   ok(d.querySelector('#view .statgrid .stat .v') !== null, 'the compact tiles render under the streak panel');
   ok(d.querySelectorAll('.achgrid .ach').length === Math.min(w.RPG.ACHIEVEMENTS.length, w.state.achievements.length + 4), 'the achievements grid shows the earned ones and the next four');
   ok(sv.indexOf('Share my week') >= 0, 'Share my week stays in the header row');
+  w.state.settings.detailedStats = false;
 
   console.log('\nSound toggle (v2)');
   w.openSettings();
@@ -692,9 +697,10 @@ setTimeout(async function () {
   w.openCharacter();
   ok(d.querySelector('.framepick') !== null, 'frame picker shows owned frames');
   w.setFrame('gilded');
-  ok(w.state.hero.frame === 'gilded', 'frame equipped');
+  ok(w.state.hero.frame !== 'gilded' && d.querySelector('#modal #charAv .avwrap.framed') !== null && d.querySelector('#charState').textContent.indexOf('Preview') >= 0, 'picking a frame previews it in the sheet banner, not saved yet');
+  w.saveCharacter();
+  ok(w.state.hero.frame === 'gilded', 'Save equips it');
   ok(d.querySelector('.hud .avatar.framed') !== null, 'HUD avatar shows the frame');
-  w.closeModal();
 
   console.log('\nLegend mode (v3)');
   w.state.hero.level = 40; w.render();
@@ -939,10 +945,11 @@ setTimeout(async function () {
   var tfp = Date.now();
   w.A.startFocus(w.state, { work: 25, brk: 0, skillId: w.state.skills[0].id, now: tfp });
   w.A.tickFocus(w.state, tfp + 25 * 60000 + 5); w.A.stopFocus(w.state, tfp + 25 * 60000 + 5);
-  w.go('stats');
-  ok(d.querySelector('#view').textContent.indexOf('Focus by life area') >= 0, 'focus breakdown panel renders');
+  w.state.settings.detailedStats = true; w.go('stats');
+  ok(d.querySelector('#view').textContent.indexOf('Focus by life area') >= 0, 'focus breakdown panel renders (with Detailed stats)');
   ok(d.querySelector('.focusbars') !== null && d.querySelector('.fseg') !== null, 'stacked focus bars render');
   ok(d.querySelector('.focuslegend') !== null, 'focus legend shows life areas');
+  w.state.settings.detailedStats = false;
 
   console.log('\nInteractive tour (v6, rewritten v56)');
   w.go('today');
@@ -1023,8 +1030,11 @@ setTimeout(async function () {
   w.go('today');
   // today's gains moved out of the header and into the Hero sheet
   w.openCharacter();
-  ok(d.querySelector('#modal .glance') !== null, 'Hero sheet shows the today-at-a-glance line');
+  ok(d.querySelector('#modal .glance') === null && d.querySelector('#modal .hpline') === null && d.querySelector('#modal .ranknext') === null && d.querySelector('#modal .herotop .bar') === null, 'the Hero sheet is identity only: no today line, HP, next rank or XP bar');
   w.closeModal();
+  w.go('stats');
+  ok(d.querySelector('#view .herotop.card .glance') === null && d.querySelector('#view .herotop.card').textContent.indexOf('today') < 0, 'the Progress hero card has no today line either: the rings, Today\'s focus line and the timeline say it');
+  w.go('today');
 
   console.log('\nDaylight theme (v7)');
   w.setTheme('daylight');
@@ -1036,14 +1046,14 @@ setTimeout(async function () {
   w.closeModal();
 
   console.log('\nProgress & sharing (v8)');
-  w.go('stats');
+  w.state.settings.detailedStats = true; w.go('stats');
   ok(d.querySelector('.heatmap') !== null || d.querySelector('#view').textContent.indexOf('Consistency') >= 0, 'consistency heatmap panel renders');
   ok(d.querySelectorAll('.hc.l4').length >= 1 || d.querySelectorAll('.hc.l1,.hc.l2,.hc.l3,.hc.l4').length >= 1, 'active days light up on the heatmap');
   ok(d.querySelector('.spantoggle') !== null, 'Week/Month toggle on the focus chart');
   w.focusSpan = 30; w.render();
   ok(d.querySelectorAll('.frow').length >= 28 || d.querySelector('#view').textContent.indexOf('this month') >= 0, 'month view shows 30 day rows');
   ok(d.querySelector('.frow.slim') !== null, 'month rows use the compact style');
-  w.focusSpan = 7; w.render();
+  w.focusSpan = 7; w.state.settings.detailedStats = false; w.render();
   ok(typeof w.shareRecap === 'function' && d.querySelector('#view').textContent.indexOf('Share my week') >= 0, 'share-my-week button present');
   var threwShare = false; try { w.shareRecap(); } catch (e) { threwShare = true; }
   ok(!threwShare, 'shareRecap degrades gracefully without canvas support');
@@ -1933,12 +1943,12 @@ setTimeout(async function () {
     ok(d.querySelector('#hud .who .nm') !== null, 'the header name sits in its truncating element');
     var css = fs2.readFileSync(__dirname + '/styles.css', 'utf8');
     ok(/\.hud \.nm\{[^}]*text-overflow:ellipsis/.test(css) && /\.hud \.nm\{[^}]*min-width:0/.test(css) && /\.hud \.side\{[^}]*flex-wrap:wrap/.test(css), 'stylesheet truncates the name and lets the pills wrap instead of clipping');
-    w.openCharacter();
-    var rn = d.querySelector('#modal .ranknext');
-    ok(rn !== null && rn.tagName === 'BUTTON' && /rank/i.test(rn.getAttribute('aria-label') || ''), 'the Hero sheet rank line is a labelled button');
+    w.go('stats');
+    var rn = d.querySelector('#view .herotop.card .ranknext');
+    ok(rn !== null && rn.tagName === 'BUTTON' && /rank/i.test(rn.getAttribute('aria-label') || ''), 'the Progress hero card rank line is a labelled button');
     rn.click();
     ok(d.querySelector('#modal.show') !== null && d.querySelector('#modal').textContent.indexOf('RANKS') >= 0, 'tapping it opens the ranks sheet');
-    w.closeModal();
+    w.closeModal(); w.go('today');
     w.A.deleteQuest(w.state, dueQ.id); w.A.deleteQuest(w.state, tomQ.id); w.render();
   })();
 
@@ -2027,6 +2037,54 @@ setTimeout(async function () {
     w.openCapture();
     ok(d.querySelector('#capText').value === '' && w.cap.items.length === 0, 'a sheet closed without adding starts empty next time');
     w.capClose();
+    w.state = keep; w.render();
+  })();
+
+  console.log('\nCapture sheet: File in a folder');
+  (function () {
+    var keep = w.state;
+    var s = w.state = w.RPG.seedPreset(w.RPG.newState('Fold', '🧙'), ['student']);
+    s.firstQuestCelebrated = true;
+    w.go('today');
+    w.openCapture();
+    w.capInput('call the bank');
+    ok(d.querySelector('#capFileChip') === null, 'with no folders yet there is nothing to file into, so no control');
+    w.capClose();
+    var school = w.A.addFolder(s, 'School'), admin = w.A.addFolder(s, 'Admin <b>');
+    w.A.toggleFolder(s, school.id, false);
+    w.openCapture();
+    var ta = d.querySelector('#capText');
+    ta.value = 'gym 3x a week'; w.capInput(ta.value);
+    ok(d.querySelector('#capFileChip') === null, 'a list of only habits has nothing that can be filed, so no control');
+    ta.value = 'call the bank, then finish the marketing essay by friday. gym 3x a week'; w.capInput(ta.value);
+    var chip = d.querySelector('#capFileChip');
+    ok(chip !== null && chip.textContent.indexOf('No folder') >= 0 && d.querySelector('#capGo').textContent === 'Add 3 to my board', 'once a folder exists the list offers File in, starting on No folder');
+    w.capFileOpen();
+    var opts = d.querySelectorAll('#capFilePick .capfpick button');
+    ok(opts.length === 3 && opts[0].classList.contains('on') && d.querySelector('#capFileChip').getAttribute('aria-expanded') === 'true', 'the chip opens No folder plus one button per folder');
+    ok(d.querySelector('#capFilePick b') === null && d.querySelector('#capFilePick').textContent.indexOf('Admin <b>') >= 0, 'folder names are shown as text, never as markup');
+    w.capFileSet(0);
+    ok(d.querySelector('#capFilePick').innerHTML === '' && d.querySelector('#capFileChip').textContent.indexOf('School') >= 0, 'picking a folder closes the list and the chip names it');
+    ok(d.querySelector('#capGo').textContent === 'Add 3 (2 in School)', 'the Add button says what goes where: the habit cannot be filed');
+    w.capToggle(2);
+    ok(d.querySelector('#capGo').textContent === 'Add 2 to School', 'with the habit switched off, everything on the list goes in');
+    w.capToggle(2);
+    w.capFileOpen(); w.capPickOpen(0, 'kind');
+    ok(!w.cap.fpick && d.querySelector('#capFilePick').innerHTML === '' && d.querySelector('#capList .cappick') !== null, "opening a card's own list closes the folder list, so only one list is open");
+    w.cap.pick = null;
+    w.capAdd();
+    var bank = s.quests.find(function (q) { return q.title === 'Call the bank'; });
+    var essay = s.goals.find(function (g) { return /marketing essay/i.test(g.title); });
+    var gym = s.habits.find(function (h) { return /gym/i.test(h.title); });
+    ok(bank && bank.folder === school.id && essay && essay.folder === school.id, 'Add files the side quest and the main quest in School');
+    ok(gym && !('folder' in gym), 'the habit is added as usual, outside any folder');
+    ok(s.folders.find(function (f) { return f.id === school.id; }).open === true, 'the folder is unfolded so the new rows are in sight on Quests');
+    ok(d.querySelector('#toasts').textContent.indexOf('Filed in “School”') >= 0, 'the toast says where they went');
+    w.openCapture();
+    ok(w.cap.folder === '' && d.querySelector('#capFileChip') === null, 'the next capture starts on No folder again');
+    w.capInput('email the landlord');
+    w.capFileOpen(); w.capFileSet(-1); w.capAdd();
+    ok(!s.quests.find(function (q) { return q.title === 'Email the landlord'; }).folder, 'No folder leaves the quest unfiled');
     w.state = keep; w.render();
   })();
 
@@ -2188,8 +2246,7 @@ setTimeout(async function () {
     ok(s.boss && s.boss.title === 'Finish the group deck' && s.boss.due === w.RPG.bossSunday() && d.querySelector('#view .sagepick') === null, 'one tap names that quest the weekly boss');
     s.log.unshift({ t: new Date().toISOString(), day: w.RPG.todayKey(), icon: '⚔️', text: 'A quest', xp: 20, coins: 0, hp: 0, min: 0 });
     w.go('stats');
-    var chron = d.querySelector('#view .thisweek .chron');
-    ok(chron !== null && chron.querySelector('.cht').textContent.length > 3 && d.querySelector('#view .thisweek .review') !== null, 'Progress shows Sage\'s chronicle above the weekly review');
+    ok(d.querySelector('#view .thisweek .chron') === null && d.querySelector('#view .thisweek .review .rv.suggest') !== null, 'the week\'s tip stands alone, with no named chronicle title over it');
     ok(d.querySelector('#view .ladder') === null, 'a hero who is not on the staged game sees no ladder');
     w.openSettings();
     ok(d.querySelectorAll('#modal .seg button').length === 3 && d.querySelector('#modal .seg button.on').textContent.indexOf('Classic') >= 0 && d.querySelector('#modal .seg button.on').getAttribute('aria-pressed') === 'true', 'Settings offers Calm, Classic and Hardcore, Classic selected');
@@ -2643,9 +2700,10 @@ setTimeout(async function () {
     w.go('today'); w.openLog(); look('daily log');
     ok(leaks.length === 0, 'no tab, menu, edit sheet, log, journal or achievement list grows an injected element' + (leaks.length ? ' -> ' + leaks.join(', ') : ''));
     ok(w.__pwned === undefined, 'and no injected script ran');
-    w.go('stats');
+    w.state.settings.detailedStats = true; w.go('stats');
     var logIcons = Array.prototype.slice.call(d.querySelectorAll('.logrow span:nth-child(2)')).map(function (x) { return x.textContent; });
     ok(logIcons.some(function (t) { return t.indexOf('<img') >= 0; }), 'a log icon with markup in it shows as plain text');
+    w.state.settings.detailedStats = false;
     // the Ascend sheet prints each boon count ("owned ×N"): a second file, at the ascension level
     var s2 = w.RPG.newState('Ascender'); w.RPG.unlockAll(s2);
     s2.hero.level = w.RPG.ASCEND_LEVEL; s2.hero.boons = { fortune: P };
@@ -2687,7 +2745,7 @@ setTimeout(async function () {
     ok([].some.call(d.querySelectorAll('.quick .qab'), function (b) { return b.textContent.indexOf('Focus timer') >= 0; }), 'the quick bar says Focus timer');
     // life areas say what they are and what feeds each
     w.go('stats');
-    ok(d.querySelector('.lifeareas .lahint') !== null && d.querySelector('.lifeareas .lahint').textContent.indexOf('Every quest and habit') >= 0, 'Life areas explain themselves in one line');
+    ok(d.querySelector('.lifeareas .lahint') === null && d.querySelector('.lifeareas').textContent.indexOf('Every quest and habit') < 0, 'Life areas carry no hint line any more: each card says what feeds it');
     ok(d.querySelectorAll('.skillcard .skmeta').length === w.state.skills.length && /quest|habit|Nothing feeds it yet/.test(d.querySelector('.skillcard .skmeta').textContent), 'each life area says what feeds it');
     ok(d.querySelector('.addskill').textContent.indexOf('Add a life area') >= 0, 'the add button says Add a life area');
     w.state = keep; w.persist(); w.render();
@@ -2808,11 +2866,13 @@ setTimeout(async function () {
     ok(wk.querySelector('.chron') === null, 'a week with nothing in it gets no name (a new hero is not told it had a Quiet Week)');
     w.state.log.unshift({ t: new Date().toISOString(), day: w.RPG.todayKey(), icon: '⚔️', text: 'A quest', xp: 20, coins: 0, hp: 0, min: 0 });
     w.render(); wk = d.querySelector('#view .panel.thisweek');
-    ok(wk.querySelectorAll('.chron p').length === 0 && wk.querySelector('.chron .cht') !== null, 'Sage names the week in one line; the sentences that repeated the rings are gone');
+    ok(wk.querySelector('.chron') === null, 'and a week with something in it gets no named title either, only its tip');
     w.state.log.shift(); w.render(); wk = d.querySelector('#view .panel.thisweek');   // back to an empty week for the checks below
+    var labels = [].map.call(wk.querySelectorAll('.wring .wl'), function (x) { return x.textContent; });
     var caps = [].map.call(wk.querySelectorAll('.wring'), function (r) { var c = r.querySelector('.wd'); return c ? c.textContent : ''; });
-    ok(caps[0] === '' && caps[1] === '' && caps[2] === 'of 5h', 'ring captions: none on a first-week XP ring or on habits, the target on focus');
-    ok(/^\d+\/\d+$/.test(wk.querySelectorAll('.wring .wv')[1].textContent), 'the habits ring shows kept/possible as its number');
+    ok(labels.join('|') === 'focus|habit days|XP', 'the rings lead with focus, then habit days; XP comes last');
+    ok(caps[0] === 'on 0 of 1 day' && caps[0].indexOf('of 5h') < 0, 'with no focus goal chosen, the focus ring implies no target: it counts days with focus');
+    ok(caps[2] === '', 'no caption on a first-week XP ring');
     ok(v.querySelector('.moodstrip') === null && v.querySelector('.sleepchart') === null && v.querySelector('.xpchart .chartcap') === null, 'no mood row, sleep chart or nudge before anything was logged');
     ok(v.querySelector('.panel.insights .sub') === null, 'the mood panel needs no subtitle');
     ok(v.querySelector('.achhint') !== null && v.querySelector('.achhint').textContent.indexOf('title') >= 0, 'with no title yet, Achievements says the first one earns it');
@@ -2820,8 +2880,8 @@ setTimeout(async function () {
     // log a mood and some sleep, earn a title
     var today = w.RPG.todayKey();
     w.state.journal[today] = { mood: 'great', note: '' }; w.state.sleep[today] = { hours: 7.5, quality: 3 };
-    w.state.hero.title = 'Tester'; w.render(); v = d.querySelector('#view');
-    ok(v.querySelector('.moodstrip') !== null && v.querySelector('.sleepchart') !== null, 'the mood row and the sleep chart appear once logged');
+    w.state.hero.title = 'Tester'; w.state.settings.detailedStats = true; w.render(); v = d.querySelector('#view');
+    ok(v.querySelector('.moodstrip') !== null && v.querySelector('.sleepchart') !== null, 'the mood row and the sleep chart appear once logged (in XP by day, with Detailed stats)');
     ok(v.querySelector('.xpchart .chartcap').textContent === 'Sleep · 7.5h a night', 'the sleep caption is one figure: the average night this week');
     ok(v.querySelector('.achhint') === null, 'the title hint goes once a title is earned');
     // defeats are all-time, so they stay out of the week panel
@@ -3648,8 +3708,15 @@ setTimeout(async function () {
     var rows = [].slice.call(d.querySelectorAll('#view .item.q'));
     var pay = rows.filter(function (r) { return r.textContent.indexOf('Pay rent') >= 0; })[0];
     var vague = rows.filter(function (r) { return r.textContent.indexOf('Something vague') >= 0; })[0];
-    ok(pay.querySelector('.title .qic') !== null && pay.querySelector('.meta').textContent.indexOf(mind.icon) < 0 && pay.querySelector('.meta').textContent.indexOf(mind.name) >= 0, 'a row with its own icon names its life area without a second icon');
-    ok(vague.querySelector('.title .qic') === null && vague.querySelector('.meta').textContent.indexOf(mind.name) >= 0, 'a row with no fitting icon keeps the life area as it was');
+    /* ROW_ICONS is off: no row draws a title icon, so every title lines up,
+       and the life area is its plain name (no icon repeated down the list) */
+    ok(w.ROW_ICONS === false && pay.querySelector('.qic') === null && vague.querySelector('.qic') === null, 'rows draw no icon matched from their title, so every title starts at the same place');
+    ok([pay, vague].every(function (r) { var m = r.querySelector('.meta').textContent; return m.indexOf(mind.name) >= 0 && m.indexOf(mind.icon) < 0; }), 'and both name their life area as plain text');
+    w.ROW_ICONS = true; w.render();
+    rows = [].slice.call(d.querySelectorAll('#view .item.q'));
+    pay = rows.filter(function (r) { return r.textContent.indexOf('Pay rent') >= 0; })[0];
+    ok(pay.querySelector('.title .qic') !== null, 'switched back on (ROW_ICONS = true), a matching row gets its icon again');
+    w.ROW_ICONS = false;
     // life areas from the onboarding merge never share a drawing
     var dup = [];
     [['student', 'founder'], ['founder', 'creative'], ['student', 'athlete', 'founder']].forEach(function (ids) {
@@ -3676,10 +3743,14 @@ setTimeout(async function () {
     w.A.addHabit(w.state, { title: 'Doomscrolling', type: 'bad' });
     w.persist(); w.go('quests');
     var step = [].filter.call(d.querySelectorAll('#view .step'), function (s) { return s.textContent.indexOf('Swim 1 km') >= 0; })[0];
-    ok(step && step.querySelector('.qic use').getAttribute('href') === '#px-swim', 'a main quest\'s step shows its icon');
+    ok(step && step.querySelector('.qic') === null, 'with row icons off, a main quest\'s step draws none');
+    w.ROW_ICONS = true; w.render();
+    step = [].filter.call(d.querySelectorAll('#view .step'), function (s) { return s.textContent.indexOf('Swim 1 km') >= 0; })[0];
+    ok(step && step.querySelector('.qic use').getAttribute('href') === '#px-swim', 'switched on, a step shows its icon');
     w.go('habits');
     var mon = [].filter.call(d.querySelectorAll('#view .item.monster'), function (r) { return r.textContent.indexOf('Doomscrolling') >= 0; })[0];
     ok(mon && mon.querySelector('.title .qic') !== null && mon.querySelector('.title').textContent.trim().indexOf('Doomscrolling') === 0, 'and so does a monster, without changing its title text');
+    w.ROW_ICONS = false;
     w.state = keep; w.persist(); w.render();
   })();
   console.log('\nDeadlines on Today: ahead of time, and urgent on the day');
@@ -3711,6 +3782,329 @@ setTimeout(async function () {
     ok(dl.open && dl.querySelector('.dlhot').textContent === '1 late' && dl.querySelector('.logday').textContent === 'Late', 'something late opens the line by itself, late first');
     dl.querySelector('.ag.overdue .btn.tick').click();
     ok(!!w.state.quests.find(function (q) { return q.id === essay.id; }).doneOn, 'each row clears its quest with its tick');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nMain quest deadlines: the form, the card, the edit sheet, Deadlines');
+  (function () {
+    var keep = w.state;
+    function off(n) { var x = new Date(); x.setDate(x.getDate() + n); return w.RPG.todayKey(x); }
+    w.state = w.RPG.migrate(w.RPG.newState('Gd', '🧙')); w.state.settings.cloudNudgeOff = true; w.RPG.unlockAll(w.state);
+    w.openForms.g = true; w.persist(); w.go('quests');
+    ok(d.querySelector('#gDue') !== null && d.querySelector('.gdueset').textContent.indexOf('Deadline') >= 0, 'New main quest offers an optional deadline');
+    d.querySelector('#gTitle').value = 'Pass the marketing exam'; d.querySelector('#gDue').value = off(3);
+    w.addGoal();
+    var g = w.state.goals.find(function (x) { return x.title === 'Pass the marketing exam'; });
+    ok(g && g.due === off(3), 'the date is saved on the main quest');
+    var card = [].filter.call(d.querySelectorAll('#view .goal'), function (c) { return c.textContent.indexOf('Pass the marketing exam') >= 0; })[0];
+    var due = card && card.querySelector('.pct .gdue');
+    ok(due && /^Due (Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(due.textContent) && !due.classList.contains('late'), 'the card shows it at the end of its steps line, as a weekday this week');
+    d.querySelector('#gTitle').value = 'Undated project'; d.querySelector('#gDue').value = ''; w.addGoal();
+    var plain = [].filter.call(d.querySelectorAll('#view .goal'), function (c) { return c.textContent.indexOf('Undated project') >= 0; })[0];
+    ok(plain && plain.querySelector('.gdue') === null && w.state.goals.find(function (x) { return x.title === 'Undated project'; }).due === null, 'no date, no deadline on the card');
+    w.editGoalModal(g.id);
+    ok(d.querySelector('#egDue').value === off(3), 'the edit sheet shows the deadline');
+    d.querySelector('#egDue').value = off(20); w.saveEditGoal(g.id);
+    var far = new Date(off(20) + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    card = [].filter.call(d.querySelectorAll('#view .goal'), function (c) { return c.textContent.indexOf('Pass the marketing exam') >= 0; })[0];
+    ok(g.due === off(20) && card.querySelector('.gdue').textContent.indexOf(far) >= 0 && card.querySelector('.gdue').textContent.indexOf('-') < 0, 'moved three weeks out, it reads as a month and day, not 2026-12-24');
+    w.editGoalModal(g.id); d.querySelector('#egDue').value = ''; w.saveEditGoal(g.id);
+    ok(g.due === null, 'clearing the date in the edit sheet removes the deadline');
+    w.A.editGoal(w.state, g.id, { due: off(-1) });
+    w.A.addQuest(w.state, { title: 'Flashcards', due: off(1), main: g.id });
+    w.render();
+    card = [].filter.call(d.querySelectorAll('#view .goal'), function (c) { return c.textContent.indexOf('Pass the marketing exam') >= 0; })[0];
+    ok(card.querySelector('.gdue.late') !== null, 'a deadline that has passed shows late, in red');
+    var row = d.querySelector('#view .deadlines .ag.agoal');
+    ok(row && row.classList.contains('overdue') && row.textContent.indexOf('Main quest · 0/1 steps') >= 0 && row.textContent.indexOf('1d late') >= 0, 'the Deadlines panel lists the main quest with its steps, as one of its rows');
+    w.go('today');
+    var dl = d.querySelector('#view .dlstrip');
+    ok(dl && dl.classList.contains('hot') && dl.querySelector('.dlhot').textContent === '1 late' && dl.querySelector('.ag.agoal') !== null && dl.querySelectorAll('.ag').length === 2, 'Today\'s deadline line counts it with the step dates, not as a separate system');
+    dl.querySelector('.ag.agoal .btn.tick').click();
+    ok(d.querySelector('#ask.show') !== null && d.querySelector('#askT').textContent.indexOf('Complete the main quest') >= 0 && !g.doneOn, 'its tick completes the main quest, asking first while a step is open');
+    w.askClose();
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nFinished main quests and finished folders');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Fin', '🧙')); w.state.settings.cloudNudgeOff = true; w.RPG.unlockAll(w.state);
+    var s = w.state;
+    var school = w.A.addFolder(s, 'School'), admin = w.A.addFolder(s, 'Admin');
+    w.A.toggleFolder(s, school.id, true); w.A.toggleFolder(s, admin.id, true);
+    var essay = w.A.addGoal(s, { title: 'Hand in the marketing essay', folder: school.id });
+    w.A.addQuest(s, { title: 'Write the outline', main: essay.id });
+    var pay = w.A.addQuest(s, { title: 'Pay the enrolment fee', folder: school.id });
+    w.persist(); w.go('quests');
+    function box(name) { return [].filter.call(d.querySelectorAll('#view .qfolder'), function (b) { return b.querySelector('.fname').textContent === name; })[0]; }
+    ok(box('Admin').querySelector('.fempty') !== null && box('Admin').querySelector('.fdone') === null, 'a folder that never held anything still says Empty for now');
+    ok(box('School').querySelector('.gdonefold') === null, 'nothing finished yet, so no Completed list');
+    w.doQuest(s.quests.find(function (q) { return q.title === 'Write the outline'; }).id);
+    w.doQuest(pay.id); if (d.querySelector('#overlay.show')) w.closeOverlay();
+    w.doGoal(essay.id); if (d.querySelector('#overlay.show')) w.closeOverlay();
+    w.go('quests');
+    var sb = box('School');
+    ok(sb.querySelector('.fempty') === null && sb.querySelector('.fdone') !== null && sb.querySelector('.fdone').textContent.indexOf('All done') >= 0, 'with all its work finished, the folder reads All done, not Empty for now');
+    ok(sb.querySelector('.fdone small').textContent === '1 main quest and 1 side quest finished', 'and says what was finished');
+    ok(sb.querySelector('summary .fdonecnt') !== null && sb.querySelector('summary').textContent.indexOf('0') < 0, 'its header shows a check instead of 0');
+    var fold = sb.querySelector('details.gdonefold');
+    ok(fold && !fold.open && fold.querySelector('summary').textContent.indexOf('Completed') >= 0 && fold.querySelector('summary .cnt').textContent === '1', 'the finished main quest waits in a folded Completed list, counted');
+    var row = fold.querySelector('.item.gdone');
+    ok(row && row.textContent.indexOf('Hand in the marketing essay') >= 0 && row.querySelector('.meta').textContent.indexOf('Finished ') === 0 && row.querySelector('.meta').textContent.indexOf('1 step') >= 0, 'its row names it, when it was finished and how many steps it took');
+    fold.open = true; fold.dispatchEvent(new w.Event('toggle')); w.render();
+    ok(box('School').querySelector('details.gdonefold').open, 'opened, it stays open through a redraw');
+    w.rowMenu('g', essay.id);
+    var menu = d.querySelector('#modal .rowmenu');
+    ok(menu.textContent.indexOf('Complete it') < 0 && menu.querySelector('.rminfo').textContent.indexOf('Finished ') === 0, 'a finished main quest\'s menu has no Complete, and says when it was finished');
+    w.closeModal();
+    w.A.addQuest(s, { title: 'Book the library room', folder: school.id }); w.render();
+    sb = box('School');
+    ok(sb.querySelector('.fdone') === null && sb.querySelector('summary .cnt').textContent === '1' && sb.querySelector('details.gdonefold') !== null, 'new work in the folder: back to a normal count, with Completed still at the foot');
+    var trip = w.A.addGoal(s, { title: 'Plan the summer trip' });
+    w.render();
+    ok(d.querySelector('#view .panel.mains .gdonefold') === null, 'a filed finished main quest is listed in its folder only');
+    w.doGoal(trip.id); if (d.querySelector('#overlay.show')) w.closeOverlay();
+    w.go('quests');
+    var mains = d.querySelector('#view .panel.mains');
+    ok(mains.querySelector('.gallset') !== null && mains.textContent.indexOf('No main quest yet') < 0, 'with every unfiled main quest finished, the panel says so instead of No main quest yet');
+    ok(mains.querySelector('.gdonefold .item.gdone').textContent.indexOf('Plan the summer trip') >= 0, 'and lists it under Completed');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nFolder cards show their focus time');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Ff', '🧙')); w.state.settings.cloudNudgeOff = true; w.RPG.unlockAll(w.state);
+    var s = w.state, school = w.A.addFolder(s, 'School'), admin = w.A.addFolder(s, 'Admin');
+    w.A.toggleFolder(s, school.id, true); w.A.toggleFolder(s, admin.id, true);
+    var exam = w.A.addGoal(s, { title: 'Pass the finance exam', folder: school.id });
+    w.persist(); w.go('quests');
+    function box(name) { return [].filter.call(d.querySelectorAll('#view .qfolder'), function (b) { return b.querySelector('.fname').textContent === name; })[0]; }
+    ok(box('School').querySelector('.ffocus') === null, 'no focus yet, no line');
+    var t = Date.now();
+    w.A.startFocus(s, { work: 25, brk: 0, folderId: school.id, now: t });
+    w.A.tickFocus(s, t + 25 * 60000 + 5); w.A.stopFocus(s, t + 25 * 60000 + 5);
+    w.A.startFocus(s, { work: 25, brk: 0, goalId: exam.id, now: t + 30 * 60000 });
+    w.A.tickFocus(s, t + 55 * 60000 + 5); w.A.stopFocus(s, t + 55 * 60000 + 5);
+    w.render();
+    var line = box('School').querySelector('.fbody > .ffocus');
+    ok(line && line.textContent.indexOf('50m this week') >= 0 && line.textContent.indexOf('50m this month') >= 0, 'a session on the folder and one on its main quest both count: the folder card shows 50m this week and this month');
+    ok(line.textContent.indexOf(w.projFocusLine('folder', school.id)) >= 0, 'it is the same figure the Focus by project panel uses');
+    ok(box('Admin').querySelector('.ffocus') === null, 'another folder with no focus shows no line');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nPhases on a main quest\'s steps');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Ph', '🧙')); w.state.settings.cloudNudgeOff = true; w.RPG.unlockAll(w.state);
+    var s = w.state, g = w.A.addGoal(s, { title: 'Launch the side project' });
+    w.A.addQuest(s, { title: 'Pick a name', main: g.id }); w.A.addQuest(s, { title: 'Buy the domain', main: g.id });
+    w.persist(); w.go('quests');
+    function card() { return [].filter.call(d.querySelectorAll('#view .goal'), function (c) { return c.textContent.indexOf('Launch the side project') >= 0; })[0]; }
+    ok(card().querySelector('.sphase') === null && card().querySelectorAll('.steps .step').length === 2, 'a main quest with no phases draws flat, as before, no headings');
+    ok(d.querySelector('#stepph_' + g.id) !== null && card().querySelector('.phchips') === null, 'Add a step has an optional phase box, with no chips until a phase exists');
+    w.openForms['step_' + g.id] = true;
+    d.querySelector('#step_' + g.id).value = 'Interview 5 users'; d.querySelector('#stepph_' + g.id).value = 'Research';
+    d.querySelector('#stepph_' + g.id).dispatchEvent(new w.Event('input'));
+    w.addStep(g.id);
+    var heads = [].map.call(card().querySelectorAll('.sphase'), function (h) { return h.textContent; });
+    ok(heads.join('|') === 'Research|Ungrouped', 'with one phased step, the shown steps group under Research, the rest under Ungrouped last');
+    ok(d.querySelector('#stepph_' + g.id).value === 'Research' && card().querySelector('.phchip.on') !== null && card().querySelector('.phchip.on').textContent === 'Research', 'the phase stays in the box for the next step, and shows as a chip');
+    d.querySelector('#step_' + g.id).value = 'Survey 20 people'; w.addStep(g.id);
+    ok(s.quests.find(function (q) { return q.title === 'Survey 20 people'; }).phase === 'Research', 'so the next step lands in Research without retyping it');
+    w.phasePick('stepph_' + g.id, g.id, 0);
+    ok(d.querySelector('#stepph_' + g.id).value === '' && card().querySelector('.phchip.on') === null, 'tapping the picked chip again clears the box');
+    d.querySelector('#step_' + g.id).value = 'Build the landing page'; d.querySelector('#stepph_' + g.id).value = 'build <b>it</b>'; w.addStep(g.id);
+    ok(card().querySelector('.sphase b') === null && card().textContent.indexOf('build <b>it</b>') >= 0, 'a phase name is shown as text, never as markup');
+    w.goalOpen[g.id] = true; w.render();
+    heads = [].map.call(card().querySelectorAll('.sphase'), function (h) { return h.textContent; });
+    ok(heads.join('|') === 'Research|build <b>it</b>|Ungrouped', 'Show all groups every step: phases in the order they first appear, Ungrouped last');
+    ok(card().querySelector('.pct').textContent.indexOf('0/5 steps') >= 0 && card().querySelectorAll('.bar').length === 1, 'the bar and X/Y steps stay goal-wide');
+    var step = s.quests.find(function (q) { return q.title === 'Pick a name'; });
+    w.editQuestModal(step.id);
+    ok(d.querySelector('#eqPhase') !== null && d.querySelector('#eqPhase').value === '' && d.querySelectorAll('#modal .phchip').length === 2, 'the edit sheet of a step has the phase box and the goal\'s phases as chips');
+    w.phasePick('eqPhase', g.id, 0); w.saveEditQuest(step.id);
+    ok(step.phase === 'Research', 'picking a chip there moves the step into that phase');
+    var side = w.A.addQuest(s, { title: 'Plain side quest' }); w.editQuestModal(side.id);
+    ok(d.querySelector('#eqPhase') === null, 'a quest that is not a step has no phase box');
+    w.closeModal();
+    s.quests.forEach(function (q) { if (q.main === g.id) w.A.editQuest(s, q.id, { phase: '' }); });
+    w.render();
+    ok(card().querySelector('.sphase') === null, 'with every phase cleared, the card is flat again');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nThe avatar frame: a ring, in the header and the Hero sheet');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Fr', '🧙')); w.state.settings.cloudNudgeOff = true; w.RPG.unlockAll(w.state);
+    var h = w.state.hero; h.frame = null;
+    w.persist(); w.go('today');
+    ok(d.querySelector('#hud .avwrap') === null && d.querySelector('#hud .avatar') !== null, 'with no frame, the avatar is drawn as before, with no ring');
+    var fr = w.RPG.frameById('jade'); h.frame = 'jade'; w.render();
+    var wrap = d.querySelector('#hud .avwrap.framed'), st = wrap && wrap.getAttribute('style');
+    ok(wrap && wrap.querySelector('.avring[aria-hidden="true"]') !== null && wrap.querySelector('.avatar') !== null, 'a frame wraps the avatar with its ring');
+    ok(st.indexOf('--fc:' + fr.color) >= 0 && st.indexOf('--fg:' + fr.glow) >= 0, 'the ring takes the frame\'s colour and glow');
+    ok(/--avd:-[\d.]+s/.test(st) && /--avb:-[\d.]+s/.test(st), 'and starts where the clock says, so a redraw does not make it jump');
+    var av = wrap.querySelector('.avatar');
+    ok(av.getAttribute('aria-label') === 'Customize character' && (av.getAttribute('style') || '').indexOf('box-shadow') < 0, 'the avatar keeps its button, and the old flat glow is gone');
+    h.downed = true; w.render();
+    ok(d.querySelector('#hud .avwrap.framed.downed') !== null, 'a knocked-out hero\'s frame is marked, so it stops shining');
+    h.downed = false;
+    w.openCharacter();
+    var hs = d.querySelector('#modal .herotop .avwrap.framed');
+    ok(hs && hs.querySelector('.heroav') && (hs.querySelector('.heroav').getAttribute('style') || '').indexOf(fr.color) >= 0 && hs.getAttribute('style').indexOf('--avr:16px') >= 0, 'the Hero sheet banner wears the same frame, rounded to its own corners');
+    w.closeModal();
+    w.state.cosmetics = w.state.cosmetics || {}; w.state.cosmetics.frames = ['jade', 'rose'];
+    w.openCharacter();
+    var sw = d.querySelectorAll('#modal .framepick button.frsw');
+    ok(sw.length === 2 && sw[0].getAttribute('style').indexOf('--fc:') >= 0 && (sw[0].getAttribute('style') || '').indexOf('box-shadow') < 0, 'the frame picker shows each frame in its colours, without the blurry glow');
+    w.closeModal();
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nThe Character sheet previews before Save');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Pv', '@knight')); w.state.settings.cloudNudgeOff = true; w.RPG.unlockAll(w.state);
+    var h = w.state.hero; h.avatar = '@knight';
+    w.persist(); w.go('today');
+    w.openCharacter();
+    var btn = [].filter.call(d.querySelectorAll('#charPick .avpick button[data-k]'), function (b) { return !b.disabled && b.getAttribute('data-k') !== '@knight'; })[0];
+    var k = btn.getAttribute('data-k');
+    ok(d.querySelector('#charState').textContent === '', 'nothing picked yet: no preview line');
+    btn.click();
+    var want = d.createElement('div'); want.innerHTML = w.avHtml(k);
+    ok(h.avatar === '@knight' && w.pickedAv === k && d.querySelector('#charAv .heroav').innerHTML === want.innerHTML, 'tapping a hero shows it in the banner without saving it');
+    ok(d.querySelector('#charPick button.on').getAttribute('data-k') === k && d.querySelector('#charState').textContent.indexOf('Preview') >= 0, 'the picked hero is highlighted and the banner says it is a preview');
+    ok(d.querySelector('#modal.show .charsheet') !== null && d.activeElement && d.activeElement.getAttribute('data-k') === k, 'only the banner and the picker redraw, and focus stays on the picked hero');
+    var nm = d.querySelector('#chName'); nm.value = 'Aria'; nm.dispatchEvent(new w.Event('input'));
+    ok(d.querySelector('#charName').textContent === 'Aria' && h.name === 'Pv', 'typing a name previews it in the banner too');
+    w.setTheme('dungeon');
+    ok(w.pickedAv === k && d.querySelector('#chName').value === 'Aria' && d.querySelector('#charName').textContent === 'Aria', 'a theme tap redraws the sheet and keeps the picks');
+    w.closeModal(); w.openCharacter();
+    ok(w.pickedAv === '@knight' && d.querySelector('#charName').textContent === 'Pv' && d.querySelector('#charState').textContent === '', 'closed without saving, the next open starts from the saved hero');
+    [].filter.call(d.querySelectorAll('#charPick .avpick button[data-k]'), function (b) { return b.getAttribute('data-k') === k; })[0].click();
+    w.saveCharacter();
+    ok(h.avatar === k && d.querySelector('#modal.show') === null, 'Save wears the picked hero');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nToday\'s focus timeline');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Tl', '🧙')); w.state.settings.cloudNudgeOff = true; w.RPG.unlockAll(w.state);
+    var s = w.state, today = w.RPG.todayKey();
+    w.persist(); w.go('stats');
+    var p = d.querySelector('#ftl');
+    ok(p && p.textContent.indexOf('No focus logged yet today') >= 0 && p.querySelector('.ftltrack') === null, 'nothing today: the panel says so plainly, no chart');
+    w.go('today');
+    ok(d.querySelector('#view .ftline') === null, 'and Today shows no focus line');
+    function at(h, m) { var x = new Date(); x.setHours(h, m, 0, 0); return x.toISOString(); }
+    var q = w.A.addQuest(s, { title: 'Write the <b>intro</b>' });
+    s.log.unshift({ t: at(9, 25), day: today, icon: '⏳', text: 'Focus', min: 25, sk: s.skills[0].id, label: 'Essay outline' });
+    s.log.unshift({ t: at(10, 50), day: today, icon: '⏳', text: 'Focus', min: 50, quest: q.id });
+    s.log.unshift({ t: at(10, 45), day: today, icon: '⏳', text: 'Focus', min: 15, sk: s.skills[1].id });
+    w.go('stats');
+    p = d.querySelector('#ftl');
+    var segs = p.querySelectorAll('.ftltrack .ftlseg');
+    var last = w.fmtClock(Date.parse(at(10, 50)));
+    ok(p.querySelector('.ftlsum').textContent === w.fmtHm(90) + ' · 3 sessions · last ended ' + last, 'one summary line: total, sessions, when the last one ended');
+    var win = w.ftlWindow(w.RPG.focusBlocks(s), new Date()), hrs = win.b - win.a;   // 7:00 to 23:00, or to midnight when the test runs after 23:00
+    ok(win.a === 7 && (win.b === 23 || win.b === 24) && segs.length === 3 && Math.abs(parseFloat(segs[0].style.left) - (2 / hrs * 100)) < 0.01 && Math.abs(parseFloat(segs[0].style.width) - (25 / (hrs * 60) * 100)) < 0.01, 'each session is a segment placed and sized by clock time on a 7:00 to 23:00 track, so the evening has room');
+    ok(segs[0].style.background.length > 0 && segs[0].style.background !== segs[2].style.background, 'coloured by life area');
+    ok(segs[2].style.top === (w.FTL_LANE + 3) + 'px' && segs[1].style.top === '3px' && p.querySelector('.ftltrack').style.height === (2 * w.FTL_LANE + 6) + 'px', 'a session overlapping another drops to a second lane, and the track grows to fit');
+    var labs = [].map.call(p.querySelectorAll('.ftlaxis .ftllab'), function (x) { return x.textContent; });
+    ok(labs.length === p.querySelectorAll('.ftltrack .ftlgl').length && labs.length >= 5 && labs[4] === w.fmtHour(new Date().setHours(21, 0, 0, 0)), 'hour lines and labels every 3 hours, through 21:00');
+    ok(labs.every(function (t) { return /^(\d{1,2} (AM|PM)|\d\d:00)$/.test(t); }), 'hour labels are English (9 AM, or 21:00 on a 24-hour device), never the browser\'s own format');
+    ok(segs[1].getAttribute('title').indexOf('Write the <b>intro</b>') >= 0 && p.querySelector('.ftltrack b') === null, 'a session with no label takes its quest\'s name, shown as text');
+    segs[0].click();
+    ok(d.querySelector('#ftlDet').textContent === w.fmtClock(Date.parse(at(9, 0))) + ' to ' + w.fmtClock(Date.parse(at(9, 25))) + ' · ' + w.fmtHm(25) + ' · Essay outline' && segs[0].classList.contains('on'), 'a tap shows its exact start, end, length and label');
+    segs[0].click();
+    ok(d.querySelector('#ftlDet').textContent === 'Tap a session for its times', 'a second tap hides them again');
+    s.log.unshift({ t: at(0, 20), day: today, icon: '⏳', text: 'Focus', min: 40 });
+    w.render();
+    var first = d.querySelector('#ftl .ftlseg');
+    ok(parseFloat(first.style.left) === 0 && parseFloat(first.style.width) > 0 && d.querySelector('#ftl .ftllab').textContent.length > 0, 'a session that began before midnight is clipped to the start of the track');
+    w.go('today');
+    var line = d.querySelector('#view .ftline');
+    ok(line && line.querySelector('.ftlmain').textContent === 'You worked ' + w.fmtHm(130) + ' today' && line.querySelector('.ftlsub').textContent === 'Last session ended ' + last && d.querySelector('#view .ftltrack') === null, 'Today says plainly "You worked 2h 10m today", with the last session after it, and no chart');
+    w.A.addQuest(s, { title: 'Dated thing', due: today });
+    w.render(); line = d.querySelector('#view .ftline');
+    var dl = d.querySelector('#view .dlstrip'), now = d.querySelector('#view .panel.now');
+    ok(line && dl && (line.compareDocumentPosition(dl) & 4) && (line.compareDocumentPosition(now) & 4) && line.previousElementSibling && line.previousElementSibling.classList.contains('todayhead'), 'the focus line sits right under the greeting, above the deadlines line and Now');
+    line.click();
+    ok(w.tab === 'stats' && d.querySelector('#ftl .ftltrack') !== null, 'tapping it opens Progress at the timeline');
+    w.state = keep; w.persist(); w.go('today');
+  })();
+  console.log('\nLast 7 days: honest rings, rewards bought, English dates');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Rg', '🧙')); w.state.settings.cloudNudgeOff = true; w.RPG.unlockAll(w.state);
+    var s = w.state, h = w.A.addHabit(s, { title: 'Read', type: 'good' });
+    w.persist(); w.go('stats');
+    function ring(i) { var r = d.querySelectorAll('#view .thisweek .wring')[i]; return { v: r.querySelector('.wv').textContent, l: r.querySelector('.wl').textContent, c: r.querySelector('.wd') ? r.querySelector('.wd').textContent : '' }; }
+    ok(ring(1).v === '0/1' && ring(1).c === 'kept at least one', 'a first-day hero is measured on one day, not seven: 0/1 habit days');
+    w.A.doHabit(s, h.id); w.render();
+    ok(ring(1).v === '1/1', 'one habit kept today fills it: 1/1, not 1/17');
+    s.habits = []; w.render();
+    ok(ring(1).v === '-' && ring(1).c === 'no habit yet', 'with no habit at all the ring says so instead of 0/0');
+    w.pickFocusGoal(60);
+    w.go('stats');
+    ok(ring(0).l === 'focus' && ring(0).c === 'your goal: 1h a day', 'once a focus goal is chosen, the ring names it as the player\'s goal');
+    var item = w.A.addShopItem(s, { title: 'Movie night', price: 10, tab: 'market' }); s.hero.coins = 100; w.A.buy(s, item.id); w.render();
+    var tiles = [].map.call(d.querySelectorAll('#view .thisweek .stat'), function (t) { return t.querySelector('.k').textContent + '=' + t.querySelector('.v').textContent; });
+    ok(tiles.indexOf('rewards bought=1') >= 0 && tiles.join(' ').indexOf('coins spent') < 0, 'the week counts rewards bought, not coins spent');
+    ok(w.logDate('2026-12-03', true) === 'Thu, Dec 3' && w.logDate('2026-12-03', false) === 'Dec 3', 'log dates are always English (Thu, Dec 3), like Today and Yesterday next to them');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nProgress overview: fewer tiles, quiet hero links, streak in one card');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Ov', '🧙')); w.state.settings.cloudNudgeOff = true; w.RPG.unlockAll(w.state);
+    var s = w.state, q = w.A.addQuest(s, { title: 'Ship it', difficulty: 'easy' });
+    w.A.completeQuest(s, q.id);
+    w.persist(); w.go('stats');
+    var v = d.querySelector('#view');
+    var keys = [].map.call(v.querySelectorAll('.thisweek .stat .k'), function (k) { return k.textContent; });
+    ok(keys.indexOf('coins earned') < 0 && v.querySelector('.thisweek').textContent.indexOf('coins earned') < 0, 'Last 7 days no longer shows a coins earned tile, even with coins earned this week');
+    ok(keys.join('|') === 'rewards bought|quests cleared|monster hits', 'the week keeps three tiles: rewards bought, quests cleared, monster hits');
+    var hp = v.querySelector('.herocard .hpline');
+    var links = hp ? [].map.call(hp.querySelectorAll('button'), function (b) { return b.className; }) : [];
+    ok(hp && hp.querySelector('.hpv').textContent.indexOf('HP') >= 0 && links.length === 2 && links.every(function (c) { return c.indexOf('linkbtn') >= 0; }), 'the hero card shows HP with two quiet links instead of two buttons');
+    var st = v.querySelector('.panel.streakcard');
+    ok(st && st.querySelector('.streakbody > .streaknums') && st.querySelector('.streakbody > .streakgrid'), 'the streak card holds the numbers and the heatmap side by side in one body');
+    ok(st && (v.querySelector('.panel.thisweek').compareDocumentPosition(st) & 4), 'the streak card follows Last 7 days, so wide screens can pair them');
+    ok(w.dayShort('<img src=x onerror=alert(1)>') === '' && w.dayShort('2026-11-30').indexOf('Nov 30') === 0, 'dayShort never echoes a value that is not a day (its result goes into innerHTML)');
+    w.state = keep; w.persist(); w.render();
+  })();
+  console.log('\nHabit consistency, your board, the energy map, the now tag');
+  (function () {
+    var keep = w.state;
+    w.state = w.RPG.migrate(w.RPG.newState('Hb', '🧙')); w.state.settings.cloudNudgeOff = true; w.RPG.unlockAll(w.state);
+    var s = w.state;
+    function dk(n) { var x = new Date(); x.setDate(x.getDate() - n); return w.RPG.todayKey(x); }
+    var h = w.A.addHabit(s, { title: 'Read every night', type: 'good' });
+    for (var i = 0; i < 21; i++) if ([2, 8, 13].indexOf(i) < 0) h.history.push(dk(i));
+    h.history.push(dk(40)); h.streak = 1; h.lastDoneOn = dk(0);
+    w.persist(); w.go('habits');
+    var row = [].filter.call(d.querySelectorAll('#view .item.h'), function (r) { return r.textContent.indexOf('Read every night') >= 0; })[0];
+    ok(row && row.querySelector('.meta').textContent.indexOf('kept 18 of 21 days') >= 0 && row.querySelector('.meta').textContent.indexOf('🔥') >= 0, 'a habit row shows "kept 18 of 21 days" next to its streak, not instead of it');
+    w.go('today');
+    var trow = [].filter.call(d.querySelectorAll('#view .item.h'), function (r) { return r.textContent.indexOf('Read every night') >= 0; })[0];
+    ok(!trow || trow.querySelector('.meta').textContent.indexOf('of 21 days') < 0, 'Today keeps its habit rows short');
+    s.quests = [];
+    w.A.addQuest(s, { title: 'Side one' }); w.A.addQuest(s, { title: 'Side two' }); w.A.addQuest(s, { title: 'Side three' });
+    var g = w.A.addGoal(s, { title: 'Exam' }); w.A.addQuest(s, { title: 'Step', main: g.id });
+    w.A.addQuest(s, { title: 'Daily', recurring: true }); w.A.addQuest(s, { title: 'Daily 2', recurring: true });
+    w.state.settings.detailedStats = false; w.go('stats');
+    var mix = d.querySelector('#view .panel.qmix');
+    var pcts = mix && [].map.call(mix.querySelectorAll('.qmpct'), function (x) { return parseInt(x.textContent, 10); });
+    ok(mix && mix.querySelector('h3').textContent.indexOf('6 open') >= 0 && mix.querySelectorAll('.qmbar i').length === 3, 'Your board shows on the default Progress page: one bar, three kinds');
+    ok(pcts.join(',') === '50,17,33' && pcts[0] + pcts[1] + pcts[2] === 100, 'side quests 50%, steps 17%, dailies 33%, always adding up to 100');
+    var f = { kind: 'energy', hours: [9, 11], loHours: [20, 22], text: 'x' };
+    var t = w.insightText(f);
+    ok(t.indexOf(w.fmtHour(new Date().setHours(9, 0, 0, 0))) >= 0 && t.indexOf('On low days it shifts to') >= 0, 'the energy finding is printed in the device\'s clock format');
+    function at(hh, mm) { var x = new Date(); x.setHours(hh, mm, 0, 0); return x.toISOString(); }
+    s.log.unshift({ t: at(0, 30), day: w.RPG.todayKey(), icon: '⏳', text: 'Focus', min: 25 });
+    w.render();
+    var tag = d.querySelector('#ftl .ftlnowlab');
+    ok(tag && tag.textContent.indexOf('Now ') === 0 && d.querySelector('#ftl .ftlnow') !== null, 'the orange line on Today\'s focus is labelled Now, with the time');
     w.state = keep; w.persist(); w.render();
   })();
   console.log('\nAdding your own reward: sizes, not a blank price');

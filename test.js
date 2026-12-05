@@ -473,6 +473,150 @@ var ag = A.agenda(pa);
 ok(ag.length === 4, 'agenda lists all due quests');
 ok(ag[0].bucket === 'overdue' && ag[1].bucket === 'today' && ag[2].bucket === 'week' && ag[3].bucket === 'later', 'buckets ordered by urgency');
 ok(ag[0].days === -2 && ag[2].days === 3, 'day deltas computed');
+
+section('Last 7 days: rewards bought, a chosen focus goal');
+var wb = RPG.newState('WB', '🧙'); RPG.unlockAll(wb); wb.hero.coins = 1000;
+var wbItem = A.addShopItem(wb, { title: 'Movie night', price: 50, tab: 'market' });
+A.buy(wb, wbItem.id); A.buy(wb, wbItem.id);
+ok(RPG.weekStats(wb).tot.bought === 2 && wb.counters.purchases === 2, 'the week counts rewards bought, the same purchases as the all-time counter');
+ok(!wb.settings.focusGoalSet && wb.settings.focusGoal === RPG.FOCUS_GOAL_DEFAULT, 'a new hero has the default focus goal, not one they chose');
+A.setFocusGoal(wb, 90);
+ok(wb.settings.focusGoal === 90 && wb.settings.focusGoalSet === true, 'picking a goal marks it as the player\'s own');
+
+section('Habit consistency, the board mix, the energy map');
+function hcDay(n) { var x = new Date(); x.setDate(x.getDate() - n); return RPG.todayKey(x); }
+var hc = RPG.newState('HC', '🧙');
+var hcD = A.addHabit(hc, { title: 'Read', type: 'good' });
+ok(A.habitConsistency(hcD) === null, 'a habit never kept has no consistency to show');
+hcD.history = [hcDay(0), hcDay(1)];
+ok(A.habitConsistency(hcD) === null, 'under three days of history it says nothing yet');
+hcD.history = []; for (var hci = 0; hci < 21; hci++) if ([3, 9, 15].indexOf(hci) < 0) hcD.history.push(hcDay(hci));
+hcD.history.push(hcDay(30));
+var hcR = A.habitConsistency(hcD);
+ok(hcR && hcR.unit === 'days' && hcR.kept === 18 && hcR.of === 21, 'a daily habit: kept 18 of the last 21 days (three misses do not reset it)');
+hcD.history = [hcDay(4), hcDay(2), hcDay(1), hcDay(0)];
+ok(A.habitConsistency(hcD).of === 5 && A.habitConsistency(hcD).kept === 4, 'a young habit is judged from its first kept day, not over 21');
+var hcW = A.addHabit(hc, { title: 'Gym', type: 'good', target: 3 });
+var hcWs = A.weekStart(RPG.todayKey());
+function hcWeek(w, n) { var out = []; for (var j = 0; j < n; j++) { var x = new Date(hcWs + 'T00:00:00'); x.setDate(x.getDate() - 7 * w + j); out.push(RPG.todayKey(x)); } return out; }
+hcW.history = [].concat(hcWeek(7, 3), hcWeek(6, 1), hcWeek(5, 3), hcWeek(4, 3), hcWeek(3, 2), hcWeek(2, 3), hcWeek(1, 3), hcWeek(0, 1));
+var hcWR = A.habitConsistency(hcW);
+ok(hcWR && hcWR.unit === 'weeks' && hcWR.kept === 5 && hcWR.of === 7, 'a weekly habit: target met 5 of the last 7 finished weeks, the running week left out until it is met');
+hcW.history = hcW.history.concat(hcWeek(0, 3).slice(1));
+ok(A.habitConsistency(hcW).of === 8 && A.habitConsistency(hcW).kept === 6, 'once this week\'s target is met, it counts');
+var qm = RPG.newState('QM', '🧙'); qm.quests = [];
+ok(RPG.questMix(qm).total === 0, 'an empty board has no mix');
+var qmG = A.addGoal(qm, { title: 'Exam' }), qmDone = A.addGoal(qm, { title: 'Old project' }); qmDone.doneOn = RPG.todayKey();
+A.addQuest(qm, { title: 'Side A' }); A.addQuest(qm, { title: 'Side B' }); var qmX = A.addQuest(qm, { title: 'Side done' }); qmX.doneOn = RPG.todayKey();
+A.addQuest(qm, { title: 'Step 1', main: qmG.id }); A.addQuest(qm, { title: 'Step of a finished one', main: qmDone.id });
+A.addQuest(qm, { title: 'Daily', recurring: true });
+var qmR = RPG.questMix(qm);
+ok(qmR.side === 2 && qmR.steps === 1 && qmR.daily === 1 && qmR.total === 4, 'the mix counts open side quests, steps of open main quests, and dailies');
+var en = RPG.newState('EN', '🧙');
+function enAt(k, h, m) { var x = new Date(k + 'T00:00:00'); x.setHours(h, m, 0, 0); return x.toISOString(); }
+for (var eni = 1; eni <= 8; eni++) {
+  var ek = hcDay(eni), good = eni <= 4;
+  en.journal[ek] = { mood: good ? 'great' : 'bad', note: '' };
+  en.log.push({ t: enAt(ek, good ? 10 : 21, 30), day: ek, icon: '⏳', text: 'Focus', min: 90 });
+}
+var enF = RPG.insights(en).findings.filter(function (f) { return f.kind === 'energy'; })[0];
+ok(enF && enF.hours[0] === 9 && enF.hours[1] === 11 && enF.loHours && enF.loHours[0] === 20, 'the energy map: on best-mood days focus sits between 9 and 11, on low days it shifts to the evening');
+ok(enF.text.indexOf('between 9:00 and 11:00') >= 0 && enF.text.indexOf('20:00 to 22:00') >= 0, 'and says so in one sentence');
+var en2 = JSON.parse(JSON.stringify(en)); Object.keys(en2.journal).slice(0, 3).forEach(function (k) { delete en2.journal[k]; });
+ok(!RPG.insights(en2).findings.some(function (f) { return f.kind === 'energy'; }), 'under six mood-logged days, the same gate as the other findings keeps it quiet');
+
+section('Today\'s focus blocks');
+var fb = RPG.newState('FB', '🧙'), fbToday = RPG.todayKey();
+ok(RPG.focusBlocks(fb).length === 0, 'no focus logged: no blocks');
+function fbAt(h, m) { var x = new Date(); x.setHours(h, m, 0, 0); return x.toISOString(); }
+var fbG = A.addGoal(fb, { title: 'Pass the exam' });
+var fbQ = A.addQuest(fb, { title: 'Write the intro' });
+var fbY = new Date(); fbY.setDate(fbY.getDate() - 1);
+fb.log = [
+  { t: fbAt(14, 50), day: fbToday, icon: '⏳', text: 'Focus', min: 50, sk: fb.skills[0].id, quest: fbQ.id },
+  { t: fbAt(9, 25), day: fbToday, icon: '⏳', text: 'Focus', min: 25, sk: fb.skills[1].id, label: 'Essay outline' },
+  { t: fbAt(11, 0), day: fbToday, icon: '⏳', text: 'Focus', min: 30, goal: fbG.id },
+  { t: fbAt(12, 0), day: fbToday, icon: '✅', text: 'Quest done', min: 0, xp: 10 },
+  { t: fbY.toISOString(), day: RPG.todayKey(fbY), icon: '⏳', text: 'Focus', min: 40 },
+  { t: 'not a time', day: fbToday, icon: '⏳', text: 'Focus', min: 15 }
+];
+var fbB = RPG.focusBlocks(fb);
+ok(fbB.length === 3, 'only today\'s lines that paid focus minutes, with a readable time, become blocks');
+ok(fbB[0].label === 'Essay outline' && fbB[1].label === 'Pass the exam' && fbB[2].label === 'Write the intro', 'sorted by start; the label is the session\'s own, else its main quest, else its quest');
+ok(fbB[0].end === Date.parse(fbAt(9, 25)) && fbB[0].start === Date.parse(fbAt(9, 0)) && fbB[0].min === 25, 'a block ends at its log time and starts its minutes earlier');
+ok(fbB[0].skillId === fb.skills[1].id && fbB[1].skillId === null, 'each block keeps its life area (or none)');
+
+section('Phases on a main quest\'s steps');
+var ph = RPG.newState('PH', '🧙');
+var phG = A.addGoal(ph, { title: 'Launch the side project' });
+var phOld = A.addQuest(ph, { title: 'Old step', main: phG.id });
+ok(!('phase' in phOld) && A.goalPhases(ph, phG.id).length === 0, 'a step added without a phase has no phase field, and the goal has no phases');
+var phR = A.addQuest(ph, { title: 'Interview 5 users', main: phG.id, phase: '  Research  ' });
+var phB1 = A.addQuest(ph, { title: 'Build the landing page', main: phG.id, phase: 'Build' });
+var phB2 = A.addQuest(ph, { title: 'Wire up payments', main: phG.id, phase: 'build' });
+var phR2 = A.addQuest(ph, { title: 'Survey results', main: phG.id, phase: 'research' });
+ok(phR.phase === 'Research' && phB2.phase === 'Build' && phR2.phase === 'Research', 'phases are trimmed, and typing an existing phase in any case joins it');
+ok(A.goalPhases(ph, phG.id).join('|') === 'Research|Build', 'goalPhases lists each phase once, in the order it first appears');
+ok(A.addQuest(ph, { title: 'Long', main: phG.id, phase: 'A phase name that goes on and on and on' }).phase.length === 24, 'a phase is at most 24 characters');
+ok(!('phase' in A.addQuest(ph, { title: 'A side quest', phase: 'Build' })), 'only steps take a phase');
+var phP = A.goalProgress(ph, phG.id);
+ok(phP.total === 6 && phP.done === 0, 'goalProgress still counts every step of the main quest, phase or not');
+A.editQuest(ph, phOld.id, { phase: 'Launch' });
+ok(phOld.phase === 'Launch' && A.goalPhases(ph, phG.id).indexOf('Launch') === 0, 'editing gives a step a phase (it now appears first, since that step is first)');
+A.editQuest(ph, phOld.id, { phase: '' });
+ok(!('phase' in phOld), 'an empty phase removes it');
+A.editQuest(ph, phB1.id, { title: 'Build the landing page v2' });
+ok(phB1.phase === 'Build', 'an edit that does not mention the phase keeps it');
+var phMig = JSON.parse(JSON.stringify(ph));
+phMig.quests.forEach(function (q) { if (q.title === 'Interview 5 users') q.phase = 42; if (q.title === 'A side quest') q.phase = 'Sneaky'; if (q.title === 'Wire up payments') q.phase = '  Build   it  '; });
+phMig = RPG.migrate(phMig);
+function phFind(st, t) { return st.quests.find(function (q) { return q.title === t; }); }
+ok(!('phase' in phFind(phMig, 'Interview 5 users')) && !('phase' in phFind(phMig, 'A side quest')) && phFind(phMig, 'Wire up payments').phase === 'Build it' && phFind(phMig, 'Survey results').phase === 'Research', 'loading a save drops a phase that is not text or not on a step, tidies spacing, keeps the rest');
+A.deleteGoal(ph, phG.id);
+ok(!('phase' in phB1) && phB1.main === null, 'deleting the main quest frees its steps as side quests without their phase');
+
+section('A finished date is always a real day (it is printed unescaped)');
+var dn = RPG.newState('DN', '🧙');
+dn.goals.push({ id: 'gdone1', title: 'Pass exam', doneOn: '<img src=x onerror=alert(1)>' }, { id: 'gopen1', title: 'Still open', doneOn: null }, { id: 'gok1', title: 'Shipped', doneOn: '2026-11-30' });
+dn.quests.push({ id: 'qdone1', title: 'Done thing', diff: 'easy', doneOn: '"><b>x</b>', recurring: false, main: null, due: null });
+dn = RPG.migrate(JSON.parse(JSON.stringify(dn)));
+function dnG(id) { return dn.goals.find(function (g) { return g.id === id; }); }
+ok(dnG('gdone1').doneOn === RPG.todayKey(), 'a markup finished date becomes today, so the goal stays finished and nothing is injected');
+ok(dnG('gopen1').doneOn === null && dnG('gok1').doneOn === '2026-11-30', 'an open goal stays open and a real finished day is kept');
+ok(dn.quests.find(function (q) { return q.id === 'qdone1'; }).doneOn === RPG.todayKey(), 'quests follow the same rule');
+
+section('Main quest deadlines');
+var gd = RPG.newState('GD', '🧙');
+var gExam = A.addGoal(gd, { title: 'Pass the marketing exam', due: dOff(10) });
+ok(gExam.due === dOff(10), 'a main quest keeps its own deadline');
+ok(A.addGoal(gd, { title: 'No date' }).due === null && A.addGoal(gd, { title: 'Bad date', due: '2026-02-31' }).due === null && A.addGoal(gd, { title: 'Junk', due: '<img src=x>' }).due === null, 'no date, an impossible day or junk all mean no deadline');
+A.editGoal(gd, gExam.id, { due: dOff(12) });
+ok(gExam.due === dOff(12), 'editing moves the deadline');
+A.editGoal(gd, gExam.id, { title: 'Pass the marketing exam!' });
+ok(gExam.due === dOff(12), 'an edit that does not mention the date leaves it alone');
+A.editGoal(gd, gExam.id, { due: '' });
+ok(gExam.due === null, 'an empty date clears it');
+A.editGoal(gd, gExam.id, { due: dOff(5) });
+A.addQuest(gd, { title: 'Revise chapter 3', due: dOff(5), main: gExam.id });
+A.addQuest(gd, { title: 'Flashcards', due: dOff(2), main: gExam.id });
+A.addQuest(gd, { title: 'Undated step', main: gExam.id });
+var gAg = A.agenda(gd);
+ok(gAg.length === 3 && gAg[0].q.title === 'Flashcards' && gAg[1].q.title === 'Revise chapter 3' && gAg[2].goal === true && gAg[2].q.id === gExam.id, 'Deadlines is one list: steps and the main quest by date, the main quest last on its own day');
+ok(gAg[2].days === 5 && gAg[2].bucket === 'week' && gAg[0].goal === false, 'the main quest gets its days and bucket like any quest');
+gExam.doneOn = RPG.todayKey();
+ok(!A.agenda(gd).some(function (e) { return e.goal; }), 'a completed main quest leaves the agenda');
+gExam.doneOn = null;
+var gIcs = RPG.buildICS(gd);
+ok(gIcs.indexOf('UID:' + gExam.id + '@scalemylife') >= 0 && gIcs.indexOf('SUMMARY:🏆 Pass the marketing exam!') >= 0, 'the calendar export carries the main quest deadline too');
+var gSide = A.addQuest(gd, { title: 'Launch the portfolio', due: dOff(9) });
+var gProm = A.promoteQuest(gd, gSide.id);
+ok(gProm && gProm.due === dOff(9), 'a side quest promoted to a main quest keeps its date as the deadline');
+var gCap = A.addCaptured(gd, [{ title: 'Apply to consulting firms', kind: 'main', due: dOff(30), steps: [] }]);
+ok(gCap.main === 1 && gd.goals[gd.goals.length - 1].due === dOff(30), 'the date on a captured main quest card becomes its deadline');
+var gMig = JSON.parse(JSON.stringify(gd));
+gMig.goals[0].due = '<img src=x onerror=alert(1)>'; gMig.goals[1].due = 12;
+gMig = RPG.migrate(gMig);
+ok(gMig.goals[0].due === null && gMig.goals[1].due === null && gMig.goals[gMig.goals.length - 1].due === dOff(30), 'loading a save clears a deadline that is not a date and keeps the real ones');
 var mg2 = RPG.migrate(JSON.parse(JSON.stringify(RPG.newState('M2'))));
 ok(typeof mg2.hero.shields === 'number' && 'woundedOn' in mg2.hero, 'migration adds shields & wounded fields');
 
@@ -1204,6 +1348,23 @@ var cBad = A.addCaptured(cs, [{ title: 'Area test', kind: 'side', diff: 'nope', 
 var cBadQ = cs.quests[cs.quests.length - 1];
 ok(cBad.side === 1 && cBadQ.skillId === null && cBadQ.diff === 'normal', 'an unknown life area or difficulty falls back to none / Normal');
 
+section('addCaptured: filing into a folder');
+var cfs = RPG.seedPreset(RPG.newState('CF', '🧙'), ['student']);
+var cfF = A.addFolder(cfs, 'School');
+var cfItems = RPG.parseDump('call the bank, then finish the marketing essay by friday. gym 3x a week. stop doomscrolling', GM_NOW, cfs.skills);
+cfItems.forEach(function (it) { it.folder = cfF.id; if (it.kind === 'main') it.steps = it.steps || []; });
+var cfOut = A.addCaptured(cfs, cfItems.concat([{ title: 'Review flashcards', kind: 'daily', folder: cfF.id }]));
+var cfBank = cfs.quests.find(function (q) { return q.title === 'Call the bank'; });
+var cfGoal = cfs.goals[cfs.goals.length - 1];
+var cfDaily = cfs.quests.find(function (q) { return q.title === 'Review flashcards'; });
+ok(cfBank.folder === cfF.id && cfGoal.folder === cfF.id && cfDaily.folder === cfF.id, 'a side quest, a main quest and a daily land in the folder they were given');
+ok(cfs.quests.filter(function (q) { return q.main === cfGoal.id; }).every(function (q) { return !q.folder; }), "the main quest's steps live inside it, never in a folder of their own");
+ok(cfs.habits.every(function (h) { return !('folder' in h); }), 'habits and monsters ignore the folder');
+ok(cfOut.filed === 3 && cfOut.total === cfOut.side + cfOut.daily + cfOut.habit + cfOut.main + cfOut.monster, 'filed counts the three entries that went into the folder');
+var cfGhost = A.addCaptured(cfs, [{ title: 'Ghost folder test', kind: 'side', folder: 'not-a-folder' }]);
+ok(cfGhost.side === 1 && cfGhost.filed === 0 && !cfs.quests.find(function (q) { return q.title === 'Ghost folder test'; }).folder, 'a folder id that is not in the save files nothing');
+ok(A.addCaptured(cfs, [{ title: 'No folder test', kind: 'side' }]).filed === 0, 'an item without a folder stays unfiled');
+
 section('Quest packs');
 ok(RPG.PACKS.length >= 6 && RPG.PACKS.every(function (p) {
   var items = RPG.buildPack(p.id, {}, GM_NOW, gmSkills);
@@ -1326,6 +1487,10 @@ ok(ed.line === 'Cleared 2 quests, kept 1 habit. Biggest win: Big thing. Left for
 ok(!ed.empty && ed.quests === 2 && ed.habits === 1 && ed.open.length === 1 && ed.sleepGuess === 7.5, 'it also returns the numbers and the last sleep duration');
 A.completeQuest(es, eq3.id);
 ok(/Finished the whole plan\.$/.test(RPG.debrief(es).line), 'a finished plan is said plainly');
+es.log.unshift({ t: new Date().toISOString(), day: RPG.todayKey(), icon: '⏳', text: 'Focus', min: 50 });
+es.log.unshift({ t: new Date().toISOString(), day: RPG.todayKey(), icon: '⏳', text: 'Focus', min: 45 });
+var ef = RPG.debrief(es);
+ok(ef.line.indexOf('did 2 focus sessions') >= 0 && ef.line.indexOf('of focus') < 0 && ef.line.indexOf('1h 35m') < 0 && ef.focusMin === 95, 'focus is told as sessions, not minutes (Today shows the time), while the minutes are still returned');
 
 section('Sage proposes the weekly boss');
 var bs = RPG.newState('B', '🧙');
