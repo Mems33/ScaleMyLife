@@ -388,7 +388,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--skill)}
 .delta .p,.toast .p{color:var(--xp)} .delta .c,.toast .c{color:var(--gold)} .delta .h,.toast .h{color:var(--hp)} .delta .hg,.toast .hg{color:var(--good)}
 
 /* toasts + fx */
-#toasts{position:fixed;top:calc(18px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:8px;pointer-events:none;align-items:center}
+/* width:max-content lets a toast use the screen: a box pinned at left:50%
+   could only grow to half the screen, so on a phone a long toast wrapped into
+   a narrow column of three-word lines */
+#toasts{position:fixed;top:calc(18px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:8px;pointer-events:none;align-items:center;
+  width:max-content;max-width:min(480px,calc(100vw - 24px))}
 /* a 3px semantic edge carries the meaning (gold earn, red damage, purple
    achievement, blue undo) so the toast body can stay quiet */
 .toast{background:var(--surface-2);border:1px solid var(--border);border-left:3px solid var(--brand);border-radius:12px;
@@ -910,7 +914,7 @@ body.light{--elev1:0 1px 2px rgba(96,74,26,.08), 0 10px 24px -16px rgba(96,74,26
 /* ==========================================================================
    v19: design moves - skeleton loaders, completion burst, editorial stats
    ========================================================================== */
-.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.sr-only{position:absolute;left:0;top:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 /* Skeleton rows while the leaderboard/friends board loads */
 .brow.skel{pointer-events:none;align-items:center}
@@ -1837,7 +1841,7 @@ body.light .quick.qa button.primary,body.light .fx-combo{background:#946007;bord
 }
 .cer-act{position:sticky;bottom:-18px;padding:10px 0 18px;margin-bottom:-18px;background:linear-gradient(transparent,var(--surface-1) 24%)}
 /* text only screen readers hear, for the tab lock */
-.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.sr-only{position:absolute;left:0;top:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 /* ========== Pixel art (art.js) ==========
    .pxi is an emoji the swap replaced: the drawing, plus the original emoji
@@ -1847,7 +1851,11 @@ body.light .quick.qa button.primary,body.light .fx-combo{background:#946007;bord
 .pxi{display:inline-flex;align-items:center;justify-content:center;vertical-align:-.16em;line-height:1}
 .pxi svg{width:1.12em;height:1.12em;display:block;overflow:visible}
 .pxi.big svg{width:1.25em;height:1.25em}
-.pxt{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* left:0;top:0 pin the hidden text to the corner of whatever it is positioned
+   against. Left at its natural spot, a .pxt near the end of a sideways strip
+   (the capture sheet's pack chips) sat hundreds of pixels to the right and
+   made the whole sheet scroll sideways on a phone. */
+.pxt{position:absolute!important;left:0;top:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 svg.px{display:inline-block;flex:none}
 svg.pxhero{display:block;width:100%;height:100%}
 .svgav{display:block;width:100%;height:100%}
@@ -2833,13 +2841,15 @@ body.firstrun #wrap{visibility:hidden}   /* the placeholder app before a hero ex
 }
 
 /* the icon a quest or habit row takes from its own words (subjIcon in app.js):
-   a small pixel drawing before the title, the size of the text */
-.item .title .qic{display:inline-flex;vertical-align:-2px;margin-right:7px}
-.item .title .qic .pxi svg,.item .title .qic svg.px{width:15px;height:15px}
-.item .title .qic svg.px{width:15px;height:15px;display:block}
-/* the same subject icon on a main quest's steps */
-.step .grow .qic{display:inline-flex;vertical-align:-2px;margin-right:6px}
-.step .grow .qic svg.px{width:14px;height:14px;display:block}
+   a small pixel drawing before the title, the size of the text. The base
+   rule covers every row that draws one (quests, habits, steps, the dated
+   rows in Deadlines and on Today); without it a drawing falls back to the
+   SVG's own size and fills the row, which is what the dated rows did. */
+.qic{display:inline-flex;vertical-align:-2px;margin-right:7px}
+.qic .pxi svg,.qic svg.px{width:15px;height:15px;display:block}
+/* a main quest's steps are a size smaller */
+.step .grow .qic{margin-right:6px}
+.step .grow .qic svg.px{width:14px;height:14px}
 /* the life-area picker: a one-colour icon (✍️, 🗣️) draws in the button's text
    colour, which was the browser's default black on the dark theme */
 #skEmojiGrid button{color:var(--text-1)}
@@ -2888,3 +2898,263 @@ body.firstrun #wrap{visibility:hidden}   /* the placeholder app before a hero ex
 .advprice .row{margin-top:4px}
 /* a reward with no picture: the title takes the top, clear of the delete x */
 .scard.noart .stitle{margin-top:22px}
+
+/* ---------- capture sheet: File in ----------
+   One folder for everything added from the sheet (capFileDraw in app.js).
+   The meta line becomes a row: the count on the left, the folder chip on the
+   right. A long folder name is cut with … inside the chip rather than
+   pushing it onto a second line. */
+.capmeta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.capfile{display:inline-flex;align-items:center;gap:8px;margin-left:auto;font:600 12.5px var(--body);color:var(--text-2)}
+.capfile .capchip{max-width:220px}
+.capfile .capchip .fn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.capfile .capchip.fold{border-color:color-mix(in srgb,var(--brand) 55%,var(--border));color:var(--brand);background:var(--brand-soft)}
+.capfpick{margin-top:6px}
+.capfpick button{display:inline-flex;align-items:center;gap:6px}
+
+/* ---------- main quest deadline ----------
+   goalDueHtml in app.js: the deadline at the end of the card's steps line,
+   in the same small mono type as a step's date. Late is red, today or
+   tomorrow orange. A main quest in Deadlines (.ag.agoal) is the same row as
+   a quest, its title a touch bolder so the big date stands out. */
+.goal .pct{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.gdue{display:inline-flex;align-items:center;gap:5px;font:700 11px var(--mono);color:var(--text-2);white-space:nowrap}
+.gdue .i{width:13px;height:13px}
+.gdue.soon{color:var(--orange)}
+.gdue.late{color:var(--hp)}
+.gdueset{align-items:center;gap:10px}
+.gdueset .plabel{margin:0}
+.gdueset input[type=date]{flex:0 1 auto;width:auto;min-width:0}
+.ag.agoal .grow{font-weight:700}
+
+/* ---------- finished main quests, finished folders ----------
+   doneFold / doneGoalRow / folderBox in app.js. "Completed" is a quiet
+   dashed fold under the open main quests (or at the foot of a folder),
+   folded by default. A finished main quest keeps a light gold tint: done,
+   but still a win. .fdone replaces "Empty for now" in a folder whose work
+   is all finished, with a check in place of the 0 in its header. */
+details.fold.gdonefold{margin-top:12px;background:none;border-style:dashed}
+details.fold.gdonefold summary{min-height:44px;font-size:13.5px;color:var(--text-2)}
+details.fold.gdonefold summary .cnt{margin-right:0;color:var(--text-2)}
+.gdonelist{display:grid;gap:6px;padding:0 8px 8px}
+details.fold.gdonefold .item{margin:0}
+.item.gdone{background:color-mix(in srgb,var(--gold) 6%,var(--surface-1));border-color:color-mix(in srgb,var(--gold) 28%,var(--border))}
+.item.gdone .gdoneic{flex:none;font-size:18px;line-height:1}
+.item.gdone .title{font-weight:600}
+.item.gdone .meta{font:500 12px var(--mono);color:var(--text-2)}
+.fdone{display:flex;align-items:center;gap:12px;padding:12px;margin:6px 0 2px;border-radius:var(--r-row);
+  border:1px solid color-mix(in srgb,var(--gold) 40%,var(--border));background:color-mix(in srgb,var(--gold) 9%,transparent)}
+.fdone .fdoneic{flex:none;font-size:24px;line-height:1}
+.fdone .grow{display:grid;gap:2px;min-width:0}
+.fdone b{font-size:15px;color:var(--text-1)}
+.fdone small{font-size:13px;color:var(--text-2)}
+.qfolder .cnt.fdonecnt{display:inline-grid;place-items:center;color:var(--ok)}
+.gallset{margin:4px 2px 0}
+/* details.fold[open] turns every icon in its summary half a turn (the
+   chevron). A Completed fold sits inside an open folder, so its own chevron
+   and the folder's check would turn too: only a fold's own open state turns
+   its own chevron, and the check never turns. */
+details.fold.gdonefold>summary .i{transform:none}
+details.fold.gdonefold[open]>summary .i{transform:rotate(180deg)}
+details.fold[open] summary .fdonecnt .i{transform:none}
+
+/* the focus line at the top of a folder (folderBox), in the same quiet type
+   as the one on a main quest card (.goal .gfocus) */
+.qfolder .ffocus{font-size:12.5px;color:var(--text-2);margin:4px 2px 6px}
+
+/* ---------- phases on a main quest's steps ----------
+   stepsHtml / phaseField in app.js. A phase heading is the same small
+   uppercase label a folder uses for Main quests / Daily quests / Side quests
+   (.qfolder .fgl). "Ungrouped" is a shade quieter. The phase box in Add a
+   step and in the edit sheet shows the goal's phases as chips to tap. */
+.steps .sphase{font:700 11px/1.2 var(--font-display);letter-spacing:.08em;text-transform:uppercase;color:var(--text-2);margin:12px 2px 2px}
+.steps .sphase:first-child{margin-top:4px}
+.steps .sphase.loose{color:var(--text-3)}
+.phaserow{display:grid;gap:6px;margin-top:6px}
+.phaserow input{min-width:0}
+.phchips{display:flex;flex-wrap:wrap;gap:6px}
+.phchip{min-height:32px;padding:0 11px;border-radius:var(--r-pill);border:1px solid var(--border);background:var(--surface-1);color:var(--text-1);font:600 12.5px var(--body);cursor:pointer}
+.phchip:hover{border-color:var(--brand)}
+.phchip.on{border-color:var(--brand);color:var(--brand);background:var(--brand-soft)}
+.stepgo{margin-top:8px;white-space:nowrap}
+
+/* ========== Hero card revamp (Dec 2026) ========== */
+
+/* The Settings gear: the wordmark row is now as tall as the gear tile and
+   keeps a clear gap above the hero card. The tile used to be centred on a
+   shorter row, so its bottom edge sat on the card's top border. Its right
+   edge still lines up with the card's right edge. */
+.logo{display:flex;align-items:center;justify-content:center;min-height:44px;margin:6px 0 16px}
+@media (max-width:720px){ .logo{margin:4px 0 14px} }
+
+/* ---- the avatar frame (avFrame in app.js) ----
+   --fc is the frame's colour, --fg its paler glow (core.js FRAMES), --avr
+   the avatar's corner radius. --avang is the angle the light has turned to;
+   registering it lets the browser animate it (a plain custom property would
+   jump from 0 to 360). Where @property is missing, the ring simply stands
+   still: it still reads as a frame. */
+@property --avang{syntax:'<angle>';inherits:false;initial-value:0deg}
+.avwrap{position:relative;flex:none;display:grid;place-items:center;border-radius:var(--avr);transition:transform .18s var(--spring)}
+.avwrap>.avatar,.avwrap>.heroav{position:relative;z-index:1}
+.avwrap:hover{transform:scale(1.05)}
+.hud .avwrap>.avatar:hover{transform:none}   /* the whole frame grows, not the picture inside it */
+/* the halo: blurred, just outside the frame, turning and breathing */
+.avring{position:absolute;inset:-6px;z-index:0;border-radius:calc(var(--avr) + 6px);pointer-events:none;
+  background:conic-gradient(from var(--avang),var(--fc),var(--fg) 16%,transparent 34%,var(--fc) 50%,var(--fg) 66%,transparent 84%,var(--fc));
+  filter:blur(7px);opacity:.75;
+  animation:avspin 4s linear infinite var(--avd,0s),avbreathe 2.2s ease-in-out infinite alternate var(--avb,0s)}
+/* the crisp ring: 2px over the avatar's own border, the light running round it
+   (the mask keeps only the 2px band between the two boxes) */
+.avwrap.framed::after{content:"";position:absolute;inset:0;z-index:2;border-radius:var(--avr);padding:2px;pointer-events:none;
+  background:conic-gradient(from var(--avang),var(--fg),var(--fc) 22%,var(--fc) 48%,var(--fg) 60%,var(--fc) 78%,var(--fg));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
+  animation:avspin 4s linear infinite var(--avd,0s)}
+@keyframes avspin{to{--avang:360deg}}
+@keyframes avbreathe{from{opacity:.4}to{opacity:.95}}
+/* the old flat glow and its brightness pulse are gone; the legend aura
+   would fight the ring, so a framed avatar keeps the ring only */
+.avwrap.framed>.avatar,.wrap.legend .hud .avwrap.framed>.avatar{animation:none;box-shadow:none}
+/* knocked out: no shine until the hero is back up */
+.avwrap.framed.downed .avring,.avwrap.framed.downed::after{display:none}
+/* the light theme's glow colours are pale tints that vanish on cream, so
+   the halo and the ring lean on the frame colour itself there */
+body.light .avring{background:conic-gradient(from var(--avang),var(--fc),transparent 32%,var(--fc) 50%,transparent 82%,var(--fc));filter:blur(6px)}
+body.light .avwrap.framed::after{background:conic-gradient(from var(--avang),var(--fc),color-mix(in srgb,var(--fc) 45%,#fff) 25%,var(--fc) 50%,color-mix(in srgb,var(--fc) 70%,#000) 75%,var(--fc))}
+/* reduced motion: a still, crisp double ring: the avatar's border in the
+   frame colour, a gap, then a fainter ring in the glow colour */
+@media (prefers-reduced-motion:reduce){
+  .avring,.avwrap.framed::after{display:none;animation:none}
+  .avwrap.framed>.avatar,.avwrap.framed>.heroav{box-shadow:0 0 0 3px var(--surface-1),0 0 0 5px color-mix(in srgb,var(--fg) 75%,transparent)}
+  body.light .avwrap.framed>.avatar,body.light .avwrap.framed>.heroav{box-shadow:0 0 0 3px var(--surface-1),0 0 0 5px color-mix(in srgb,var(--fc) 50%,transparent)}
+  .avwrap:hover{transform:none}
+}
+/* the frame picker in the Hero sheet: each frame as the still double ring */
+.framepick button.frsw{border:2px solid var(--fc);box-shadow:0 0 0 2px var(--surface-1),0 0 0 4px color-mix(in srgb,var(--fg) 70%,transparent)}
+body.light .framepick button.frsw{box-shadow:0 0 0 2px var(--surface-1),0 0 0 4px color-mix(in srgb,var(--fc) 45%,transparent)}
+
+/* ---- hierarchy on the hero card ----
+   The name leads: bigger and heavier. The earned title is the one accent
+   (its colour plus a soft glow of it). Level and rank step back: smaller,
+   in the secondary text colour. The pills and the XP bar are unchanged. */
+#hud .name{font-size:26px;font-weight:800;line-height:1.1;letter-spacing:-.015em}
+#hud .htitle{font-size:14px;margin-top:3px;text-shadow:0 0 12px color-mix(in srgb,var(--brand) 45%,transparent)}
+#hud .hlv{margin-top:6px;gap:6px}
+#hud .hlv .lvl{font-size:11px;color:var(--text-2)}
+#hud .hlv .rank{font-size:9.5px;padding:3px 7px}
+#hud .hlv .hrank{font-size:11.5px;color:var(--text-3)}
+@media (max-width:720px){ #hud .name{font-size:23px} }
+/* the Hero sheet's banner follows the same order: name first, level and
+   rank quieter, the earned title as the accent */
+.herotop .heroname{font-size:24px;font-weight:800;letter-spacing:-.015em}
+.herotop .herometa .lvbig{font-size:12px;color:var(--text-2)}
+.herotop .herometa .rank{font-size:9.5px;padding:3px 7px}
+
+/* ---------- the Character sheet: identity and a live preview ----------
+   heroSheetTop('sheet') / charPreview in app.js. The banner is only who you
+   are; a picked avatar, frame or typed name shows there at once, with one
+   quiet line saying it is a preview until Save. */
+.herotop.sheet{padding-bottom:14px}
+.herotop.sheet #charAv{display:inline-grid;flex:none}
+.charstate{font:600 12px var(--body);color:var(--brand);margin-top:10px;min-height:0}
+.charstate:empty{display:none}
+
+/* ---------- Today's focus timeline (focusTimelinePanel in app.js) ----------
+   One track in clock time: faint hour lines, one coloured segment per
+   session (life-area colour), a thin "now" mark, hour labels underneath.
+   Overlapping sessions sit in lanes (FTL_LANE px each), so they never draw on
+   top of each other. A segment is a button: hover shows its times as a
+   tooltip, a tap writes them under the track. */
+.ftl .ftlsum{font:500 13.5px var(--body);color:var(--text-2);margin:-2px 0 12px}
+.ftl .ftlsum b{font:700 15px var(--mono);color:var(--text-1)}
+.ftltrack{position:relative;border:1px solid var(--border);border-radius:8px;background:color-mix(in srgb,var(--surface-2) 70%,transparent);overflow:hidden}
+.ftlgl{position:absolute;top:0;bottom:0;width:1px;background:color-mix(in srgb,var(--border) 70%,transparent)}
+.ftlnow{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--brand);opacity:.8}
+.ftlseg{position:absolute;height:12px;min-width:3px;padding:0;border:0;border-radius:3px;cursor:pointer;
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--surface-1) 60%,transparent);transition:filter .15s,transform .15s}
+.ftlseg:hover,.ftlseg:focus-visible{filter:brightness(1.18)}
+.ftlseg.on{outline:2px solid var(--text-1);outline-offset:1px;z-index:1}
+.ftlaxis{position:relative;height:18px;margin-top:4px}
+.ftllab{position:absolute;top:0;transform:translateX(-50%);font:500 11px var(--mono);color:var(--text-3);white-space:nowrap}
+.ftllab.first{transform:none}
+.ftllab.last{transform:translateX(-100%)}
+.ftldet{margin-top:6px;font:500 12.5px var(--body);color:var(--text-2);min-height:18px}
+/* the line on Today: the deadline line's collapsed look, as a link to Progress */
+.ftline{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin:0 0 12px;padding:8px 12px;text-align:left;cursor:pointer;
+  border:1px solid var(--border);border-radius:var(--r-row);background:var(--surface-2);font:500 14px var(--body);color:var(--text-2)}
+.ftline:hover{border-color:color-mix(in srgb,var(--brand) 50%,var(--border))}
+.ftline .ftlic{flex:none;line-height:1}
+.ftline .ftltxt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ftline .ftltxt b{color:var(--text-1);font-weight:700}
+.ftline>.i:last-child{flex:none;color:var(--text-2)}
+/* near the top of Today the focus line gets a little weight: a faint tint of
+   the theme colour, and the day's time in larger mono type */
+.ftline{background:color-mix(in srgb,var(--brand) 6%,var(--surface-2));border-color:color-mix(in srgb,var(--brand) 30%,var(--border))}
+.ftline .ftlic{font-size:17px}
+.ftline .ftltxt b{font:700 16px var(--mono);margin-right:2px}
+.ftline .ftltxt{color:var(--text-1)}
+.ftline .ftlsub{color:var(--text-2)}
+/* "Now 22:31" above the orange line on Today's focus; the track keeps
+   overflow:hidden, so the tag lives in its own row above it, and the line's
+   top carries a small dot that points up at the tag */
+.ftlnowrow{position:relative;height:18px;margin-bottom:3px}
+.ftlnowlab{position:absolute;bottom:0;transform:translateX(-50%);font:700 11px var(--mono);color:var(--brand);white-space:nowrap;
+  padding:1px 6px;border-radius:var(--r-pill);background:color-mix(in srgb,var(--brand) 14%,transparent)}
+.ftlnowlab.end{transform:translateX(-100%)}
+.ftlnowlab.start{transform:none}
+.ftlnow{opacity:1}
+.ftlnow::before{content:"";position:absolute;top:0;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--brand)}
+
+/* ---------- Your board: the quest mix (questMixPanel in app.js) ---------- */
+.qmbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--surface-2);margin:2px 0 12px}
+.qmbar i{display:block;height:100%}
+.qmrow{display:flex;align-items:center;gap:10px;min-height:32px}
+.qmrow.none{opacity:.5}
+.qmdot{flex:none;width:10px;height:10px;border-radius:3px}
+.qmname{flex:1;min-width:0;font:600 14px var(--body);color:var(--text-1)}
+.qmname small{font-weight:500;color:var(--text-3);margin-left:4px}
+.qmpct{font:700 14px var(--mono);color:var(--text-1);min-width:44px;text-align:right}
+.qmn{font:500 12px var(--mono);color:var(--text-3);min-width:24px;text-align:right}
+/* the line is two lines: the worked time, then when the last session ended */
+.ftline .ftltxt{display:grid;gap:1px;white-space:normal}
+.ftline .ftlmain,.ftline .ftlsub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ftline .ftlsub{font-size:12px}
+
+/* ========== Progress: a clearer overview (Dec 2026) ==========
+   Fewer boxes, one reading order: what is next (hero card), the life areas,
+   the week, the streak. */
+/* hero card: the lead line, then one quiet row of links instead of boxed buttons */
+.herotop.card .hpline{gap:2px 16px;margin-top:8px;font:600 13px var(--mono)}
+.herotop.card .hpline .hpv{color:var(--text-1)}
+.herotop.card .hpline .linkbtn{display:inline-flex;align-items:center;gap:5px;font-size:13px;padding:6px 0;min-height:32px}
+/* Last 7 days: the rings, the figures and the tip as one centred column, so
+   on a wide screen the three rings stop drifting to the far edges */
+.panel.thisweek>.rings,.panel.thisweek>.statgrid,.panel.thisweek>.review{max-width:640px;margin-left:auto;margin-right:auto;width:100%}
+/* the week's figures: one row of plain numbers split by thin lines, not boxes */
+.panel.thisweek .statgrid{display:flex;gap:0;margin-top:16px;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.panel.thisweek .stat{flex:1 1 0;min-width:0;background:none;border:0;border-radius:0;padding:12px 8px;text-align:center}
+.panel.thisweek .stat+.stat{border-left:1px solid var(--border)}
+.panel.thisweek .stat .v{font-size:22px}
+.panel.thisweek .stat .k{font-size:10px;line-height:1.3}
+.panel.thisweek .review{margin-top:14px}
+/* streak: the numbers beside the grid when there is room, stacked on a phone;
+   the grid keeps its own width so its caption and key sit right under it */
+.streakbody{display:grid;gap:14px}
+.streakgrid{min-width:0;justify-self:start;max-width:100%}
+@media (min-width:720px){
+  .streakbody{grid-template-columns:auto minmax(0,1fr);gap:36px;align-items:center}
+  .streakbody .streaknums{display:grid;grid-template-columns:1fr;gap:14px;margin:0}
+}
+/* on a wide screen the week and the streak sit side by side, the overview of
+   the page in one row; every other panel keeps the full width */
+@media (min-width:1100px){
+  .progress{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-auto-flow:row dense}
+  .progress>*{grid-column:1/-1}
+  .progress>.panel.thisweek{grid-column:1}
+  .progress>.panel.streakcard{grid-column:2}
+  /* the streak card stretches to the week card's height; centre its body so
+     the empty space splits above and below instead of pooling at the bottom */
+  .progress>.panel.streakcard{display:flex;flex-direction:column}
+  .progress>.panel.streakcard .streakbody{grid-template-columns:1fr;gap:18px;flex:1;align-content:center}
+  .progress>.panel.streakcard .streaknums{display:flex;gap:28px;flex-wrap:wrap}
+}
