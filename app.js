@@ -1009,7 +1009,9 @@ function phasePick(inputId,gid,j){
    are open for this visit only, so every list starts folded. */
 var doneOpen={};
 function dayShort(key){
-  var d=new Date(key+'T00:00:00'); if(isNaN(d.getTime())) return key;
+  /* returns '' for anything that is not a real day: the result goes into
+     innerHTML unescaped, so it must never echo its input back */
+  var d=new Date(key+'T00:00:00'); if(isNaN(d.getTime())) return '';
   var o={month:'short',day:'numeric'}; if(d.getFullYear()!==new Date().getFullYear()) o.year='numeric';
   return d.toLocaleDateString('en-US',o);
 }

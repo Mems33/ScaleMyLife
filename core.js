@@ -2910,9 +2910,16 @@
     each(s.skills, function (k) { num(k, 'xp', 0); num(k, 'level', 1); });
     each(s.habits, function (h) { num(h, 'streak', 0); num(h, 'slips', 0); });
     each(s.shop, function (it) { num(it, 'price', 10); num(it, 'hp', 0); });
-    each(s.goals, function (g) { if (g.due != null && !isDay(g.due)) g.due = null; });   // printed on the card and in Deadlines
+    each(s.goals, function (g) {
+      if (g.due != null && !isDay(g.due)) g.due = null;   // printed on the card and in Deadlines
+      /* doneOn is printed in the Completed list and the row menu ("Finished
+         Dec 3"). A finished goal stays finished, so a bad value becomes
+         today rather than null, which would reopen it */
+      if (g.doneOn && !isDay(g.doneOn)) g.doneOn = todayKey();
+    });
     each(s.quests, function (q) {
       if (q.due != null && !isDay(q.due)) q.due = null;
+      if (q.doneOn && !isDay(q.doneOn)) q.doneOn = todayKey();   // same rule as goals
       /* a phase is short text on a step; anything else (a number, an object,
          a phase on a quest that is not a step) is dropped */
       if ('phase' in q) {

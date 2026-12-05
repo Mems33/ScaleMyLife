@@ -575,6 +575,16 @@ ok(!('phase' in phFind(phMig, 'Interview 5 users')) && !('phase' in phFind(phMig
 A.deleteGoal(ph, phG.id);
 ok(!('phase' in phB1) && phB1.main === null, 'deleting the main quest frees its steps as side quests without their phase');
 
+section('A finished date is always a real day (it is printed unescaped)');
+var dn = RPG.newState('DN', '🧙');
+dn.goals.push({ id: 'gdone1', title: 'Pass exam', doneOn: '<img src=x onerror=alert(1)>' }, { id: 'gopen1', title: 'Still open', doneOn: null }, { id: 'gok1', title: 'Shipped', doneOn: '2026-11-30' });
+dn.quests.push({ id: 'qdone1', title: 'Done thing', diff: 'easy', doneOn: '"><b>x</b>', recurring: false, main: null, due: null });
+dn = RPG.migrate(JSON.parse(JSON.stringify(dn)));
+function dnG(id) { return dn.goals.find(function (g) { return g.id === id; }); }
+ok(dnG('gdone1').doneOn === RPG.todayKey(), 'a markup finished date becomes today, so the goal stays finished and nothing is injected');
+ok(dnG('gopen1').doneOn === null && dnG('gok1').doneOn === '2026-11-30', 'an open goal stays open and a real finished day is kept');
+ok(dn.quests.find(function (q) { return q.id === 'qdone1'; }).doneOn === RPG.todayKey(), 'quests follow the same rule');
+
 section('Main quest deadlines');
 var gd = RPG.newState('GD', '🧙');
 var gExam = A.addGoal(gd, { title: 'Pass the marketing exam', due: dOff(10) });

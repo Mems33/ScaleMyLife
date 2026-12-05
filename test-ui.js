@@ -4070,6 +4070,7 @@ setTimeout(async function () {
     var st = v.querySelector('.panel.streakcard');
     ok(st && st.querySelector('.streakbody > .streaknums') && st.querySelector('.streakbody > .streakgrid'), 'the streak card holds the numbers and the heatmap side by side in one body');
     ok(st && (v.querySelector('.panel.thisweek').compareDocumentPosition(st) & 4), 'the streak card follows Last 7 days, so wide screens can pair them');
+    ok(w.dayShort('<img src=x onerror=alert(1)>') === '' && w.dayShort('2026-11-30').indexOf('Nov 30') === 0, 'dayShort never echoes a value that is not a day (its result goes into innerHTML)');
     w.state = keep; w.persist(); w.render();
   })();
   console.log('\nHabit consistency, your board, the energy map, the now tag');
