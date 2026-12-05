@@ -62,3 +62,20 @@ glowing titles + one-tap title picker in the hero bar; deadlines on Today;
 - [ ] **True background push notifications** (web push) — current reminders fire only while the app is open; needs a backend phase.
 - [ ] **Avatar builder extensions** — more layers (gear, faces), per-theme hero variants.
 - [ ] **Opt-in remote error reporting** — the local 🩺 Diagnostics ring buffer could push to a Supabase table for real monitoring.
+
+### Progress-tab data visualizations (brainstormed 2026-12-05, deferred)
+Picked 3 to build now (see the batch sent the same session): habit consistency
+(rolling % instead of streak-only), quest-type mix (one-off vs. daily vs.
+main-quest steps), and an energy map (mood × actual focus-session times, as a
+new correlation in RPG.insights). The rest need real usage history to say
+anything meaningful, so they're not useful for a fresh install/new tester yet —
+revisit once testers have a few weeks of data:
+- [ ] **Best day of the week** — aggregate XP/quests/focus by day-of-week
+  (not by date) across many weeks, to surface a pattern like "Tuesdays are
+  your best day" that can be planned around.
+- [ ] **Monster trend, not just monster count** — a small per-week slip
+  trend for bad habits ("5 → 4 → 2 → 1") instead of only a static current
+  count, so recovery is visible, not just the present state.
+- [ ] **First month vs. now** — compare the user's very first week/month of
+  usage against their most recent one (same metrics), for a long-run "look
+  how far you've come" view distinct from the short-term weekly stats.
